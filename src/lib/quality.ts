@@ -118,6 +118,10 @@ export async function checkGarmentPhoto(src: string): Promise<Check[]> {
     { id: "plain", ok: plain > 0.8, label: "Plain background", tip: "Lay it on a bed, floor or wall of one colour so nothing else is in the photo." },
     { id: "light", ok: light > 60, label: "Well lit", tip: "Too dark. Photograph it in daylight so colours stay true." },
   ];
+  if (plain > 0.8) {
+    const items = countItems(px, w, h);
+    checks.push({ id: "single", ok: items <= 1, label: "One piece only", tip: "There seem to be several items in this photo. Crop it to just this piece, or the try-on may refuse it." });
+  }
   try {
     const pose = await loadPoseImage();
     const res = pose.detect(img);
@@ -133,4 +137,42 @@ export async function checkGarmentPhoto(src: string): Promise<Check[]> {
     /* body checker unavailable: skip this check */
   }
   return checks;
+}
+
+/** Roughly how many separate items sit on a plain background (big blobs that don't touch). */
+function countItems(px: Uint8ClampedArray, w: number, h: number) {
+  const { bg } = borderInfo(px, w, h);
+  const S = 96, k = Math.max(w, h) / S;
+  const W = Math.max(1, Math.round(w / k)), H = Math.max(1, Math.round(h / k));
+  const mask = new Uint8Array(W * H);
+  for (let y = 0; y < H; y++)
+    for (let x = 0; x < W; x++) {
+      const o = (Math.min(h - 1, Math.floor(y * k)) * w + Math.min(w - 1, Math.floor(x * k))) * 4;
+      mask[y * W + x] = Math.abs(px[o] - bg[0]) + Math.abs(px[o + 1] - bg[1]) + Math.abs(px[o + 2] - bg[2]) > 60 ? 1 : 0;
+    }
+  const seen = new Uint8Array(W * H);
+  const sizes: number[] = [];
+  for (let i = 0; i < W * H; i++) {
+    if (!mask[i] || seen[i]) continue;
+    let n = 0;
+    const stack = [i];
+    seen[i] = 1;
+    while (stack.length) {
+      const j = stack.pop()!;
+      n++;
+      const x = j % W, y = (j / W) | 0;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nx = x + dx, ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+        const q = ny * W + nx;
+        if (mask[q] && !seen[q]) {
+          seen[q] = 1;
+          stack.push(q);
+        }
+      }
+    }
+    sizes.push(n);
+  }
+  const total = sizes.reduce((a, b) => a + b, 0) || 1;
+  return sizes.filter((n) => n / total > 0.12).length;
 }

@@ -1,4 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
+import sharp from "sharp";
 import { Clothsy } from "clothsy-ai";
 
 /** When APP_PASSCODE is set, only people with the code can use the try-on service. */
@@ -31,4 +32,21 @@ export function verifyUrl(url: string, sig: string) {
   const got = Buffer.from(sig || "");
   const safe = url.startsWith("https://") || (Boolean(process.env.CLOTHSY_BASE_URL) && url.startsWith("http://127.0.0.1"));
   return safe && want.length === got.length && timingSafeEqual(want, got);
+}
+
+/** Download a result and return it as a high-quality JPEG data URL (results are large PNG or WebP files). */
+export async function resultImage(url: string) {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error("Could not download the try-on result.");
+  const raw = Buffer.from(await res.arrayBuffer());
+  try {
+    const jpg = await sharp(raw)
+      .rotate()
+      .resize({ width: 1600, height: 1600, fit: "inside", withoutEnlargement: true })
+      .jpeg({ quality: 94, chromaSubsampling: "4:4:4" })
+      .toBuffer();
+    return `data:image/jpeg;base64,${jpg.toString("base64")}`;
+  } catch {
+    return `data:${res.headers.get("content-type") || "image/jpeg"};base64,${raw.toString("base64")}`;
+  }
 }

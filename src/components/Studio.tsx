@@ -6,6 +6,7 @@ import { OCCASIONS, guessKind, type Category, type Garment, type Look, type Pers
 import { suggestOutfits } from "@/lib/suggest";
 import { LockedError, getPasscode, peekOutfit, setPasscode, tryOnOutfit, warmGarment, warmPhoto } from "@/lib/tryon";
 import { pickPhoto } from "@/lib/pick";
+import { preflight } from "@/lib/preflight";
 import { getDisplay, type Display } from "@/lib/cutout";
 import { uid } from "@/lib/store";
 import Avatar from "./Avatar";
@@ -162,10 +163,13 @@ export default function Studio({
   const [peeking, setPeeking] = useState(false);
   const [askConsent, setAskConsent] = useState(false);
   const [askCode, setAskCode] = useState<{ wrong: boolean; fresh?: boolean } | null>(null);
+  const [warn, setWarn] = useState<{ issues: string[]; fresh?: boolean; credits: number } | null>(null);
+  const [checking, setChecking] = useState(false);
   const [code, setCode] = useState("");
   const [toast, setToast] = useState<string | null>(null);
   const [viewing, setViewing] = useState<{ after: string; before?: string; title: string; caption?: string } | null>(null);
   const rkey = (e: Entry, p: PersonPhoto) => `${e.key}|${p.id}`;
+  const saving = useRef<Record<string, Promise<string>>>({});
 
   // Load earlier try-ons for the cards around you, free.
   const visibleKey = entries
@@ -216,11 +220,20 @@ export default function Studio({
     return () => clearTimeout(t);
   }, [toast]);
 
-  async function tryOn(opts: { fresh?: boolean; consented?: boolean } = {}) {
-    if (!current || running) return;
+  async function tryOn(opts: { fresh?: boolean; consented?: boolean; confirmed?: boolean } = {}) {
+    if (!current || running || checking) return;
     const pk = photoFor(current);
     if (!pk) return goTo("me");
     if (!person.consent && !opts.consented) return setAskConsent(true);
+    // Before spending credits, say if the photos are likely to give a weak result.
+    if (!demo && !opts.confirmed) {
+      setChecking(true);
+      const issues = await preflight(pk.photo, current.garments).catch(() => []);
+      setChecking(false);
+      if (issues.length) {
+        return setWarn({ issues, fresh: opts.fresh, credits: opts.fresh ? 1 : current.garments.length });
+      }
+    }
     setError("");
     const e = current;
     const k = rkey(e, pk.photo);
@@ -230,6 +243,9 @@ export default function Studio({
     try {
       const res = await tryOnOutfit(person.id, pk.photo.src, e.garments, (step, total, g) => setRunning({ key: e.key, step, total, title: g.title, photo: pk.photo.src, started }), { fresh: opts.fresh });
       setResults((r) => ({ ...r, [k]: res.image }));
+      // The result shows straight from Clothsy; swap in the app's saved copy once it's here.
+      saving.current[k] = res.settled;
+      res.settled.then((img) => setResults((r) => (r[k] === res.image ? { ...r, [k]: img } : r))).catch(() => {});
       setLastRun((l) => ({ ...l, [k]: { seconds: (now() - started) / 1000, credits: res.creditsUsed, clothsy: res.clothsyMs / 1000 } }));
       setFlipped((f) => ({ ...f, [e.key]: true }));
       onTried();
@@ -546,8 +562,10 @@ export default function Studio({
                           {center && (
                             <div className="absolute inset-x-3 bottom-3 flex items-center gap-1.5 rounded-2xl bg-night/70 p-2 backdrop-blur-md">
                               <button
-                                onClick={() => {
-                                  onSaveLook({ id: uid(), name: e.label, garmentIds: e.garments.map((g) => g.id), image: res, before: pk?.photo.src, demo, createdAt: Date.now() });
+                                onClick={async () => {
+                                  // Looks keep the app's own copy, never a link that expires.
+                                  const image = res.startsWith("data:") ? res : await (saving.current[k] ?? Promise.resolve(res)).catch(() => res);
+                                  onSaveLook({ id: uid(), name: e.label, garmentIds: e.garments.map((g) => g.id), image, before: pk?.photo.src, demo, createdAt: Date.now() });
                                   setSaved((s) => ({ ...s, [k]: true }));
                                   setToast("Saved to Looks");
                                 }}
@@ -653,6 +671,38 @@ export default function Studio({
           </motion.div>
         )}
       </AnimatePresence>
+      {/* Before spending credits: likely weak result */}
+      <AnimatePresence>
+        {warn && (
+          <motion.div className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-3 backdrop-blur-sm sm:items-center" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setWarn(null)}>
+            <motion.div initial={{ y: 30, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 30, opacity: 0 }} className="glass-strong w-full max-w-md rounded-[28px] p-5" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Check before trying on">
+              <p className="font-display text-3xl">This may not come out well</p>
+              <p className="mt-1 text-sm text-ink/75">Fixing these first saves credits:</p>
+              <ul className="mt-3 space-y-2">
+                {warn.issues.map((t) => (
+                  <li key={t} className="rounded-2xl bg-white/6 p-3 text-sm leading-snug">{t}</li>
+                ))}
+              </ul>
+              <div className="mt-5 flex flex-wrap gap-2">
+                <button className="btn-ghost flex-1 justify-center" onClick={() => setWarn(null)}>
+                  Fix first
+                </button>
+                <button
+                  className="btn flex-1 justify-center"
+                  onClick={() => {
+                    const fresh = warn.fresh;
+                    setWarn(null);
+                    tryOn({ fresh, consented: true, confirmed: true });
+                  }}
+                >
+                  <Sparkles size={15} /> Try anyway{warn.credits > 1 ? ` · up to ${warn.credits} credits` : " · 1 credit"}
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
       {viewing && <ResultViewer {...viewing} onClose={() => setViewing(null)} />}
 
       {/* Access code: the live site spends real credits only for people who have it */}
@@ -671,7 +721,7 @@ export default function Studio({
                 setPasscode(code.trim());
                 const fresh = askCode.fresh;
                 setAskCode(null);
-                setTimeout(() => tryOn({ fresh, consented: true }), 0);
+                setTimeout(() => tryOn({ fresh, consented: true, confirmed: true }), 0);
               }}
               role="dialog"
               aria-label="Enter access code"

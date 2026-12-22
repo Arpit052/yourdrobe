@@ -2,11 +2,16 @@
 import { WEARS, guessKind, type Garment } from "./types";
 import { getCached, setCached } from "./store";
 import { fingerprint } from "./image";
+import { frameGarment } from "./framing";
 import { layerOrder } from "./suggest";
 
-export type TryOnResult = { image: string; demo: boolean; creditsUsed: number; clothsyMs: number };
+/**
+ * `image` can be Clothsy's own link to the result, shown straight away and at full quality;
+ * `settled` resolves to the app's saved copy (a data URL) a moment later.
+ */
+export type TryOnResult = { image: string; settled: Promise<string>; demo: boolean; creditsUsed: number; clothsyMs: number };
 type ApiResult = {
-  image: string;
+  image?: string;
   demo: boolean;
   timing?: { upload: number; clothsy: number; finish: number };
   personId?: string;
@@ -139,6 +144,11 @@ const forgetIds = () => writeIds({});
 
 // Garments are sent at full size too: small details like logos and prints come out sharper.
 const GARMENT = [1600, 1_700_000] as const;
+/** Crop the garment to fill the frame, then fit the API's limits. */
+async function prepGarment(src: string) {
+  const framed = await frameGarment(src).catch(() => src);
+  return toJpeg(framed, ...GARMENT);
+}
 
 const warming = new Map<string, Promise<void>>();
 /**
@@ -149,7 +159,7 @@ export function warmPhoto(photo: string, kind: "person" | "garment" = "person") 
   if (warming.has(photo)) return warming.get(photo)!;
   const job = (async () => {
     if (await knownId(photo)) return;
-    const jpeg = kind === "garment" ? await toJpeg(photo, ...GARMENT) : await toJpeg(photo);
+    const jpeg = kind === "garment" ? await prepGarment(photo) : await toJpeg(photo);
     const res = await fetch("/api/upload", {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-yourdrobe-pass": getPasscode() },
@@ -167,12 +177,14 @@ export function warmPhoto(photo: string, kind: "person" | "garment" = "person") 
 export const warmGarment = (g: Garment) => warmPhoto(g.image, "garment");
 
 /** `prev` is the previous layer's result link: Clothsy can read it directly, so it isn't uploaded again. */
-async function callApi(person: string, garment: Garment, retry = true, prev?: { url: string; sig: string }): Promise<ApiResult> {
-  const [p, g] = await Promise.all([toJpeg(person), toJpeg(garment.image, ...GARMENT)]);
+async function callApi(personIn: string | Promise<string>, garment: Garment, retry = true, prev?: { url: string; sig: string }): Promise<ApiResult> {
+  // With the previous layer's link, the person photo itself isn't needed (it may still be on its way).
+  const person = prev ? "" : await personIn;
+  const [p, g] = await Promise.all([person ? toJpeg(person) : "", prepGarment(garment.image)]);
   // Background uploads of these photos may be just finishing.
-  await Promise.all([warming.get(person), warming.get(garment.image)]);
+  await Promise.all([person && warming.get(person), warming.get(garment.image)]);
   // Ids are remembered by the original photo, so the same photo always finds its upload.
-  const [personId, garmentId] = await Promise.all([prev ? undefined : knownId(person), knownId(garment.image)]);
+  const [personId, garmentId] = await Promise.all([person ? knownId(person) : undefined, knownId(garment.image)]);
   let res: Response;
   try {
     res = await fetch("/api/tryon", {
@@ -183,6 +195,7 @@ async function callApi(person: string, garment: Garment, retry = true, prev?: { 
         ...(garmentId ? { garmentId } : { garment: g }),
         title: garmentTitle(garment),
         consent: true,
+        fast: true,
       }),
     });
   } catch {
@@ -191,14 +204,14 @@ async function callApi(person: string, garment: Garment, retry = true, prev?: { 
   const data = await res.json().catch(() => ({}));
   // An earlier upload expired or was not found: send the photos again, once.
   if (!res.ok && retry && prev && ["INVALID_REQUEST", "BAD_REQUEST", "IMAGE_DOWNLOAD_FAILED"].includes(data.code)) {
-    return callApi(person, garment, false); // the previous layer's link couldn't be used: send that photo instead
+    return callApi(personIn, garment, false); // the previous layer's link couldn't be used: send that photo instead
   }
   if (!res.ok && retry && (personId || garmentId) && ["INVALID_IMAGE_ID", "NOT_FOUND", "IMAGE_DOWNLOAD_FAILED"].includes(data.code)) {
     forgetIds();
-    return callApi(person, garment, false);
+    return callApi(personIn, garment, false, prev);
   }
   if (res.ok && !data.demo) {
-    if (data.personId && !personId) await rememberId(person, data.personId);
+    if (data.personId && !personId && person) await rememberId(person, data.personId);
     if (data.garmentId && !garmentId) await rememberId(garment.image, data.garmentId);
   }
   if (res.status === 401 && data.code === "LOCKED") throw new LockedError(data.error);
@@ -238,30 +251,57 @@ export async function tryOnOutfit(
   opts: { fresh?: boolean } = {},
 ): Promise<TryOnResult> {
   const { ordered, keys } = await chainKeys(personPhoto, garments);
-  let current = personPhoto;
   let demo = false;
   let creditsUsed = 0;
   let clothsyMs = 0;
   let link: { url: string; sig: string } | undefined;
+  let shown = personPhoto;
+  let saved: Promise<string> = Promise.resolve(personPhoto);
   for (let i = 0; i < ordered.length; i++) {
     const g = ordered[i];
     onStep?.(i + 1, ordered.length, g);
     // "Try again" redoes the last layer; the layers under it are reused.
     const cached = opts.fresh && i === ordered.length - 1 ? undefined : await getCached(pid, keys[i]);
     if (cached) {
-      current = cached;
+      shown = cached;
+      saved = Promise.resolve(cached);
       link = undefined;
       continue;
     }
-    const out = await callApi(current, g, true, link);
+    const out = await callApi(saved, g, true, link);
     link = out.resultUrl && out.resultSig ? { url: out.resultUrl, sig: out.resultSig } : undefined;
     demo = demo || out.demo;
     if (!out.demo) {
       creditsUsed++;
       clothsyMs += out.timing?.clothsy ?? 0;
-      await setCached(pid, keys[i], out.image);
     }
-    current = out.image;
+    if (out.image) {
+      shown = out.image;
+      saved = Promise.resolve(out.image);
+      if (!out.demo) await setCached(pid, keys[i], out.image);
+    } else if (out.resultUrl && out.resultSig) {
+      // Show Clothsy's own result now; fetch and keep the app's copy in the background.
+      shown = out.resultUrl;
+      const key = keys[i];
+      saved = fetchResult(out.resultUrl, out.resultSig).then(async (img) => {
+        await setCached(pid, key, img);
+        return img;
+      });
+      saved.catch(() => {});
+    }
   }
-  return { image: current, demo, creditsUsed, clothsyMs };
+  return { image: shown, settled: saved, demo, creditsUsed, clothsyMs };
+}
+
+/** The app's own copy of a result, kept after Clothsy's link expires. Retries once. */
+async function fetchResult(url: string, sig: string, tries = 2): Promise<string> {
+  const res = await fetch("/api/result", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-yourdrobe-pass": getPasscode() },
+    body: JSON.stringify({ url, sig }),
+  }).catch(() => null);
+  const data = res ? await res.json().catch(() => ({})) : {};
+  if (res?.ok && data.image) return data.image as string;
+  if (tries > 1) return fetchResult(url, sig, tries - 1);
+  throw new Error("Couldn't save the result.");
 }

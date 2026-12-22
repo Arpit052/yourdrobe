@@ -1,19 +1,9 @@
 import { NextResponse } from "next/server";
-import sharp from "sharp";
 import { ClothsyError, friendlyMessage } from "clothsy-ai";
-import { client, decodeDataUrl, signUrl, unlocked, verifyUrl } from "@/lib/server/clothsy";
+import { client, decodeDataUrl, resultImage, signUrl, unlocked, verifyUrl } from "@/lib/server/clothsy";
 
 // A try-on can take up to about a minute; give the function room.
 export const maxDuration = 120;
-
-/** Results come back as large PNG or WebP files; a high-quality JPEG keeps responses small and fast. */
-async function toJpeg(buf: Buffer) {
-  try {
-    return { type: "image/jpeg", data: await sharp(buf).rotate().resize({ width: 1600, height: 1600, fit: "inside", withoutEnlargement: true }).jpeg({ quality: 94, chromaSubsampling: "4:4:4" }).toBuffer() };
-  } catch {
-    return null;
-  }
-}
 
 type Body = {
   person?: string; // data URL (JPEG/PNG)
@@ -24,6 +14,8 @@ type Body = {
   garmentId?: string;
   title?: string;
   consent?: boolean;
+  /** Answer with Clothsy's result link as soon as it's ready; the app fetches its own copy afterwards. */
+  fast?: boolean;
 };
 
 export async function POST(req: Request) {
@@ -87,24 +79,14 @@ export async function POST(req: Request) {
     });
     const generated = Date.now();
 
-    // resultUrl expires after 24 hours, so hand the image bytes back for the app to keep.
-    const imgRes = await fetch(result.resultUrl);
-    if (!imgRes.ok) throw new Error("Could not download the try-on result.");
-    const raw = Buffer.from(await imgRes.arrayBuffer());
-    const jpg = await toJpeg(raw);
-    const type = jpg?.type ?? (imgRes.headers.get("content-type") || "image/jpeg");
-    const b64 = (jpg?.data ?? raw).toString("base64");
+    const timing = { upload: uploaded - started, clothsy: generated - uploaded, finish: 0 };
+    const link = { resultUrl: result.resultUrl, resultSig: signUrl(result.resultUrl), personId: personId || undefined, garmentId };
+    if (body.fast) return NextResponse.json({ demo: false, ms: Date.now() - started, timing, ...link });
 
-    return NextResponse.json({
-      demo: false,
-      image: `data:${type};base64,${b64}`,
-      ms: Date.now() - started,
-      timing: { upload: uploaded - started, clothsy: generated - uploaded, finish: Date.now() - generated },
-      personId: personId || undefined,
-      garmentId,
-      resultUrl: result.resultUrl,
-      resultSig: signUrl(result.resultUrl),
-    });
+    // resultUrl expires after 24 hours, so hand the image back for the app to keep.
+    const image = await resultImage(result.resultUrl);
+    timing.finish = Date.now() - generated;
+    return NextResponse.json({ demo: false, image, ms: Date.now() - started, timing, ...link });
   } catch (e) {
     const status = e instanceof ClothsyError && e.status ? e.status : 500;
     const code = e instanceof ClothsyError ? e.code : undefined;
