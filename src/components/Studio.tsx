@@ -15,7 +15,9 @@ import ProfileMenu, { type ProfileMenuActions } from "./ProfileMenu";
 
 type TabId = "outfits" | Category;
 type Entry = { key: string; garments: Garment[]; label: string };
-type Running = { key: string; step: number; total: number; title: string; photo: string; started: number };
+type Running = { key: string; step: number; total: number; title: string; photo: string; started: number; startsAt?: number };
+// A short pause after pressing Try on, so an accidental press can be cancelled before any credit is used.
+const GRACE_MS = 2000;
 
 export const STUDIO_TABS: { id: TabId; label: string }[] = [
   { id: "outfits", label: "Outfits" },
@@ -170,6 +172,7 @@ export default function Studio({
   const [viewing, setViewing] = useState<{ after: string; before?: string; title: string; caption?: string } | null>(null);
   const rkey = (e: Entry, p: PersonPhoto) => `${e.key}|${p.id}`;
   const saving = useRef<Record<string, Promise<string>>>({});
+  const stopper = useRef<AbortController | null>(null);
 
   // Load earlier try-ons for the cards around you, free.
   const visibleKey = entries
@@ -237,11 +240,28 @@ export default function Studio({
     setError("");
     const e = current;
     const k = rkey(e, pk.photo);
+    const ctrl = new AbortController();
+    stopper.current = ctrl;
+    setElapsed(0);
+    // Grace period: nothing is sent yet, so cancelling now costs nothing.
+    setRunning({ key: e.key, step: 1, total: e.garments.length, title: e.garments[0].title, photo: pk.photo.src, started: now(), startsAt: now() + GRACE_MS });
+    const go = await new Promise<boolean>((resolve) => {
+      const t = setTimeout(() => resolve(true), GRACE_MS);
+      ctrl.signal.addEventListener("abort", () => {
+        clearTimeout(t);
+        resolve(false);
+      });
+    });
+    if (!go) {
+      setRunning(null);
+      setToast("Cancelled. No credit used.");
+      return;
+    }
     const started = now();
     setElapsed(0);
     setRunning({ key: e.key, step: 1, total: e.garments.length, title: e.garments[0].title, photo: pk.photo.src, started });
     try {
-      const res = await tryOnOutfit(person.id, pk.photo.src, e.garments, (step, total, g) => setRunning({ key: e.key, step, total, title: g.title, photo: pk.photo.src, started }), { fresh: opts.fresh });
+      const res = await tryOnOutfit(person.id, pk.photo.src, e.garments, (step, total, g) => setRunning({ key: e.key, step, total, title: g.title, photo: pk.photo.src, started }), { fresh: opts.fresh, signal: ctrl.signal });
       setResults((r) => ({ ...r, [k]: res.image }));
       // The result shows straight from Clothsy; swap in the app's saved copy once it's here.
       saving.current[k] = res.settled;
@@ -250,12 +270,15 @@ export default function Studio({
       setFlipped((f) => ({ ...f, [e.key]: true }));
       onTried();
     } catch (err) {
-      if (err instanceof LockedError) {
+      if (ctrl.signal.aborted) {
+        setToast(e.garments.length > 1 ? "Stopped. Layers not started yet used no credit." : "Stopped.");
+      } else if (err instanceof LockedError) {
         setCode("");
         setAskCode({ wrong: Boolean(getPasscode()), fresh: opts.fresh });
       } else setError((err as Error).message);
     } finally {
       setRunning(null);
+      stopper.current = null;
     }
   }
 
@@ -454,11 +477,20 @@ export default function Studio({
                           </div>
                           <div className="absolute inset-x-3 bottom-3 rounded-2xl bg-night/75 p-3 backdrop-blur-md">
                             <div className="mb-2 flex items-center justify-between text-xs">
-                              <span className="flex items-center gap-1.5">
-                                <LoaderCircle size={13} className="animate-spin" /> Dressing {person.name} in {running.title}
+                              <span className="flex min-w-0 items-center gap-1.5">
+                                <LoaderCircle size={13} className="shrink-0 animate-spin" />
+                                <span className="truncate">
+                                  {running.startsAt && elapsed * 1000 < GRACE_MS ? `Starting in ${Math.max(0.1, (GRACE_MS - elapsed * 1000) / 1000).toFixed(1)}s` : `Dressing ${person.name} in ${running.title}`}
+                                </span>
                               </span>
-                              <span className="tabular-nums text-muted">{elapsed.toFixed(1)}s</span>
+                              <span className="flex shrink-0 items-center gap-2">
+                                {!(running.startsAt && elapsed * 1000 < GRACE_MS) && <span className="tabular-nums text-muted">{elapsed.toFixed(1)}s</span>}
+                                <button onClick={() => stopper.current?.abort()} className="rounded-full bg-white/15 px-2.5 py-1 text-[11px] font-medium transition hover:bg-white/25" aria-label="Cancel this try-on">
+                                  {running.startsAt && elapsed * 1000 < GRACE_MS ? "Cancel" : "Stop"}
+                                </button>
+                              </span>
                             </div>
+                            {running.startsAt && elapsed * 1000 < GRACE_MS && <p className="mb-2 text-[11px] text-moss">Nothing sent yet: cancel now and no credit is used.</p>}
                             <div className="flex gap-1">
                               {Array.from({ length: running.total }).map((_, s) => (
                                 <span key={s} className="h-1 flex-1 overflow-hidden rounded-full bg-white/15">

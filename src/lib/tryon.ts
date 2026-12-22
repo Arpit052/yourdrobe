@@ -177,7 +177,7 @@ export function warmPhoto(photo: string, kind: "person" | "garment" = "person") 
 export const warmGarment = (g: Garment) => warmPhoto(g.image, "garment");
 
 /** `prev` is the previous layer's result link: Clothsy can read it directly, so it isn't uploaded again. */
-async function callApi(personIn: string | Promise<string>, garment: Garment, retry = true, prev?: { url: string; sig: string }): Promise<ApiResult> {
+async function callApi(personIn: string | Promise<string>, garment: Garment, retry = true, prev?: { url: string; sig: string }, signal?: AbortSignal): Promise<ApiResult> {
   // With the previous layer's link, the person photo itself isn't needed (it may still be on its way).
   const person = prev ? "" : await personIn;
   const [p, g] = await Promise.all([person ? toJpeg(person) : "", prepGarment(garment.image)]);
@@ -188,6 +188,7 @@ async function callApi(personIn: string | Promise<string>, garment: Garment, ret
   let res: Response;
   try {
     res = await fetch("/api/tryon", {
+      signal,
       method: "POST",
       headers: { "Content-Type": "application/json", "x-yourdrobe-pass": getPasscode() },
       body: JSON.stringify({
@@ -198,17 +199,18 @@ async function callApi(personIn: string | Promise<string>, garment: Garment, ret
         fast: true,
       }),
     });
-  } catch {
+  } catch (e) {
+    if (signal?.aborted) throw e;
     throw new Error("Couldn't reach the server. Check that the app is still running and try again.");
   }
   const data = await res.json().catch(() => ({}));
   // An earlier upload expired or was not found: send the photos again, once.
   if (!res.ok && retry && prev && ["INVALID_REQUEST", "BAD_REQUEST", "IMAGE_DOWNLOAD_FAILED"].includes(data.code)) {
-    return callApi(personIn, garment, false); // the previous layer's link couldn't be used: send that photo instead
+    return callApi(personIn, garment, false, undefined, signal); // the previous layer's link couldn't be used: send that photo instead
   }
   if (!res.ok && retry && (personId || garmentId) && ["INVALID_IMAGE_ID", "NOT_FOUND", "IMAGE_DOWNLOAD_FAILED"].includes(data.code)) {
     forgetIds();
-    return callApi(personIn, garment, false, prev);
+    return callApi(personIn, garment, false, prev, signal);
   }
   if (res.ok && !data.demo) {
     if (data.personId && !personId && person) await rememberId(person, data.personId);
@@ -248,7 +250,7 @@ export async function tryOnOutfit(
   personPhoto: string,
   garments: Garment[],
   onStep?: (step: number, total: number, garment: Garment) => void,
-  opts: { fresh?: boolean } = {},
+  opts: { fresh?: boolean; signal?: AbortSignal } = {},
 ): Promise<TryOnResult> {
   const { ordered, keys } = await chainKeys(personPhoto, garments);
   let demo = false;
@@ -268,7 +270,9 @@ export async function tryOnOutfit(
       link = undefined;
       continue;
     }
-    const out = await callApi(saved, g, true, link);
+    // Stopped: don't start another layer, so no more credits are used.
+    if (opts.signal?.aborted) throw new DOMException("Stopped", "AbortError");
+    const out = await callApi(saved, g, true, link, opts.signal);
     link = out.resultUrl && out.resultSig ? { url: out.resultUrl, sig: out.resultSig } : undefined;
     demo = demo || out.demo;
     if (!out.demo) {
