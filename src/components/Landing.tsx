@@ -35,9 +35,9 @@ export default function Landing({ closet, photo, look, onEnter }: { closet: Garm
   const reveal = look && before && photo ? look : null;
   const star = reveal ? closet.find((g) => reveal.garmentIds.includes(g.id)) : undefined;
 
-  // Your own clothes when you have any (the look's piece first), otherwise sample ones.
+  // Your own clothes first (the look's piece leading), topped up with sample ones so the circle feels full.
   const own = star ? [star, ...closet.filter((g) => g.id !== star.id)] : closet;
-  const pieces = (own.length ? own : samples).slice(0, 7);
+  const pieces = [...own, ...samples].slice(0, 8);
 
   const refs = useRef<(HTMLDivElement | null)[]>([]);
   const ring = useRef<HTMLDivElement>(null);
@@ -47,7 +47,7 @@ export default function Landing({ closet, photo, look, onEnter }: { closet: Garm
   const start = useRef<number | null>(null);
 
   useEffect(() => {
-    if (!closet.length) makeSampleCloset().then(setSamples);
+    if (closet.length < 8) makeSampleCloset().then((list) => setSamples(list.slice(0, 8 - closet.length)));
   }, [closet.length]);
 
   useEffect(() => {
