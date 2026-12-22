@@ -42,7 +42,7 @@ Virtual try-on is usually built for shops, to sell you the next thing. yourdrobe
 |---|---|
 | **Who's trying on?** | Pick your profile, like on a streaming app. Each person has their own photos, closet, saved looks and try-on history. |
 | **Try on** | Your name and photo sit at the top, and your clothes float below as cards. Swipe to a piece or an outfit and press **Try on**. The card flips over to show it on you. |
-| **Closet** | Add a garment from a photo. Its colour is detected from the photo and its type is guessed from its name. Edit, delete or try on any piece. |
+| **Closet** | Add clothes, shoes and accessories from a photo. Colour, type and occasions are suggested for you, and you can say how it fits and how to wear it. |
 | **Looks** | Every try-on you save, ready to compare. Log a look as worn today. |
 | **Profile** | Up to three photos of you, each checked for try-on quality, and your try-on consent. |
 | **Settings** | Try-on service status, motion preferences, and your data. |
@@ -130,9 +130,19 @@ Like the profile screen on a streaming app, yourdrobe starts with **Who's trying
 
 ## Outfit ideas from your own closet
 
-The **Outfits** tab builds outfits from what you own, for different occasions. It favours pieces you have not worn for a while and explains why ("You haven't worn your linen shirt in 34 days."). It also follows simple colour rules: neutrals go with anything, and two bold colours or two patterns are not put together.
+**Stylist's picks.** The Outfits tab shows only the few best outfits in the closet, not every possible pair. Each top-and-bottom pair (or dress) is scored like a stylist would:
 
-Each time you log a look as worn, the app updates when each piece was last worn and how often, and future ideas change to match.
+- **Colour:** classic pairs (navy and beige, white and denim, olive and cream…), one bold colour against neutrals, colours next to each other on the colour wheel; clashing bold colours and two patterns together are avoided.
+- **How dressy each piece is:** a hoodie and tailored trousers, or a blazer and joggers, are never suggested together.
+- **Style:** pairs that don't belong together are ruled out, and combinations like a kurta with straight trousers or a cropped top with wide legs get a lift.
+- **Fit:** a loose top balanced by slim bottoms scores higher.
+- **Rewear:** pieces that haven't been worn for a while come first.
+
+A jacket or shoes are added only when they make the outfit better. Each pick says why it works ("Work. Navy and beige, a classic pair. Your chinos haven't been worn in 34 days."). Pieces cut for a different body than the profile's "Usually wears" setting are left out.
+
+**Build a look.** Pick any top, bottom or dress, a jacket, shoes and up to two accessories (cap, watch, bag…) and add them to Outfits. The stylist warns as you go if pieces don't go together, are meant for different occasions, or are cut for a different body. Layers go on in the order you get dressed.
+
+Each time you log a look as worn, the app updates when each piece was last worn, and future picks change to match.
 
 ## Privacy and safety
 

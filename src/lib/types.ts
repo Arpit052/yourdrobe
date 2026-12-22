@@ -1,4 +1,4 @@
-export type Category = "top" | "bottom" | "dress" | "layer";
+export type Category = "top" | "bottom" | "dress" | "layer" | "shoes" | "accessory";
 export type Occasion = "casual" | "college" | "work" | "party";
 
 export const CATEGORIES: { id: Category; label: string }[] = [
@@ -6,6 +6,8 @@ export const CATEGORIES: { id: Category; label: string }[] = [
   { id: "bottom", label: "Bottom" },
   { id: "dress", label: "Dress / One-piece" },
   { id: "layer", label: "Jacket / Layer" },
+  { id: "shoes", label: "Shoes" },
+  { id: "accessory", label: "Accessory" },
 ];
 
 /** Specific garment types. The category decides layering (bottom → top → jacket); the kind gives Clothsy a precise title. */
@@ -14,11 +16,16 @@ export const KINDS: Record<Category, string[]> = {
   bottom: ["Jeans", "Trousers", "Chinos", "Cargo pants", "Joggers", "Shorts", "Skirt", "Leggings", "Palazzo"],
   dress: ["Dress", "Maxi dress", "Jumpsuit", "Co-ord set", "Saree", "Lehenga", "Gown", "Anarkali"],
   layer: ["Jacket", "Denim jacket", "Leather jacket", "Blazer", "Coat", "Bomber", "Cardigan", "Shrug", "Overshirt"],
+  shoes: ["Sneakers", "Shoes", "Loafers", "Boots", "Sandals", "Heels", "Flats", "Slides"],
+  accessory: ["Cap", "Hat", "Beanie", "Sunglasses", "Watch", "Bag", "Scarf", "Belt"],
 };
 const KIND_WORDS: Record<string, string> = {
   tee: "T-shirt", tshirt: "T-shirt", "t shirt": "T-shirt", pants: "Trousers", pant: "Trousers", jumper: "Sweater", pullover: "Sweatshirt",
   kurti: "Kurta", sari: "Saree", trackpants: "Joggers", tracks: "Joggers", cargos: "Cargo pants", cargo: "Cargo pants", tank: "Tank top",
   overcoat: "Coat", trench: "Coat", denim: "Jeans", jeans: "Jeans", jacket: "Jacket",
+  sneaker: "Sneakers", trainers: "Sneakers", kicks: "Sneakers", oxfords: "Shoes", derby: "Shoes", brogues: "Shoes", chelsea: "Boots",
+  slippers: "Slides", flipflops: "Slides", baseball: "Cap", bucket: "Hat", fedora: "Hat", shades: "Sunglasses", glasses: "Sunglasses",
+  backpack: "Bag", tote: "Bag", handbag: "Bag", purse: "Bag", stole: "Scarf", muffler: "Scarf",
 };
 
 /** Guess the type from a name like "Green striped sweater" → Sweater. Longest match wins. */
@@ -138,6 +145,8 @@ export const HUES = [24, 340, 265, 200, 150];
 
 /** Fits that change how a garment should drape on the body. */
 export const FITS: Record<Category, string[]> = {
+  shoes: [],
+  accessory: [],
   top: ["Regular", "Oversized", "Slim", "Relaxed", "Cropped", "Longline"],
   bottom: ["Regular", "Slim", "Skinny", "Straight", "Relaxed", "Wide-leg", "Baggy"],
   dress: ["Regular", "Fitted", "Flowy", "A-line", "Bodycon"],
@@ -169,4 +178,6 @@ export const WEARS: Record<Category, { label: string; words: string }[]> = {
     { label: "Open", words: "worn open" },
     { label: "Buttoned up", words: "buttoned up" },
   ],
+  shoes: [],
+  accessory: [],
 };

@@ -39,8 +39,24 @@ const BY_KIND: Record<string, Occasion[]> = {
   Cardigan: ["casual", "college", "work"],
   Shrug: ["casual", "party"],
   Overshirt: ["casual", "college"],
+  Sneakers: ["casual", "college"],
+  Shoes: ["work", "party"],
+  Loafers: ["college", "work", "party"],
+  Boots: ["casual", "college", "party"],
+  Sandals: ["casual"],
+  Heels: ["work", "party"],
+  Flats: ["casual", "college", "work"],
+  Slides: ["casual"],
+  Cap: ["casual", "college"],
+  Hat: ["casual", "party"],
+  Beanie: ["casual", "college"],
+  Sunglasses: ["casual", "party"],
+  Watch: ["casual", "college", "work", "party"],
+  Bag: ["casual", "college", "work", "party"],
+  Scarf: ["casual", "college", "work"],
+  Belt: ["college", "work", "party"],
 };
-const BY_CATEGORY: Record<string, Occasion[]> = { top: ["casual", "college"], bottom: ["casual", "college"], dress: ["casual", "party"], layer: ["casual", "college"] };
+const BY_CATEGORY: Record<string, Occasion[]> = { top: ["casual", "college"], bottom: ["casual", "college"], dress: ["casual", "party"], layer: ["casual", "college"], shoes: ["casual", "college"], accessory: ["casual", "college", "work", "party"] };
 
 const DRESSY = /\b(satin|silk|velvet|sequin|sequins|lace|embellished|embroidered|glitter|metallic|zari|festive|evening|cocktail)\b/i;
 const FORMAL = /\b(formal|oxford|linen|tailored|pleated|office|suit)\b/i;

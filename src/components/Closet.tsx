@@ -6,6 +6,7 @@ import { CATEGORIES, COLORS, COLOR_HEX, KINDS, OCCASIONS, guessKind, kindCategor
 import { detectColor } from "@/lib/color";
 import { compressImage } from "@/lib/image";
 import { suggestOccasions } from "@/lib/occasions";
+import { styleOf } from "@/lib/style";
 import { uid } from "@/lib/store";
 import { makeSampleCloset } from "@/lib/samples";
 import { checkGarmentPhoto, type Check } from "@/lib/quality";
@@ -290,6 +291,12 @@ function GarmentForm({ onSave, onCancel, initial }: { onSave: (g: Garment) => vo
           <p className={`mt-1.5 text-xs ${title && !nameOk ? "text-clay" : "text-muted"}`}>
             Colour, fabric and type make the try-on more accurate, like &ldquo;White linen shirt&rdquo;.
           </p>
+          {(() => {
+            const cut = styleOf({ title, kind, category, source } as Garment);
+            return cut ? (
+              <p className="mt-1.5 text-xs text-moss">Looks like {cut}: usually made for {cut === "womenswear" ? "women" : "men"}.</p>
+            ) : null;
+          })()}
         </div>
         <div>
           <span className="label">Type</span>
@@ -328,6 +335,7 @@ function GarmentForm({ onSave, onCancel, initial }: { onSave: (g: Garment) => vo
             ))}
           </div>
         </div>
+        {FITS[category].length > 0 && (
         <div>
           <span className="label">Fit</span>
           <div className="flex flex-wrap gap-1.5">
@@ -345,6 +353,7 @@ function GarmentForm({ onSave, onCancel, initial }: { onSave: (g: Garment) => vo
           </div>
           <p className="mt-1.5 text-xs text-muted">Tells the try-on how loose or tight it should sit on you.</p>
         </div>
+        )}
         {WEARS[category].length > 0 && (
           <div>
             <span className="label">How to wear it</span>

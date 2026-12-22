@@ -10,7 +10,7 @@ export type Pick = { photo: PersonPhoto; index: number; reason: string };
 export function pickPhoto(person: Person, garments: Garment[]): Pick | null {
   const photos = person.photos;
   if (!photos.length) return null;
-  const needsLegs = garments.some((g) => g.category === "bottom" || g.category === "dress");
+  const needsLegs = garments.some((g) => g.category === "bottom" || g.category === "dress" || g.category === "shoes");
   const scored = photos.map((photo, index) => ({ photo, index, score: photo.meta?.score ?? 0, full: !!photo.meta?.full }));
   const pool = needsLegs && scored.some((s) => s.full) ? scored.filter((s) => s.full) : scored;
   const best = pool.reduce((a, b) => (b.score > a.score ? b : a));

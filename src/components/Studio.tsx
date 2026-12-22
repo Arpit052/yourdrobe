@@ -1,9 +1,10 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { ChevronLeft, ChevronRight, Download, Eye, Leaf, LoaderCircle, Maximize2, Pencil, Plus, RefreshCw, RotateCcw, Sparkles } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, Eye, Leaf, LoaderCircle, Maximize2, Pencil, Plus, RefreshCw, RotateCcw, Shirt, Sparkles } from "lucide-react";
 import { OCCASIONS, guessKind, type Category, type Garment, type Look, type Person, type PersonPhoto } from "@/lib/types";
-import { suggestOutfits } from "@/lib/suggest";
+import { recommendLooks } from "@/lib/suggest";
+import LookBuilder from "./LookBuilder";
 import { LockedError, getPasscode, peekOutfit, setPasscode, tryOnOutfit, warmGarment, warmPhoto } from "@/lib/tryon";
 import { pickPhoto } from "@/lib/pick";
 import { preflight } from "@/lib/preflight";
@@ -14,7 +15,7 @@ import ResultViewer from "./ResultViewer";
 import ProfileMenu, { type ProfileMenuActions } from "./ProfileMenu";
 
 type TabId = "outfits" | Category;
-type Entry = { key: string; garments: Garment[]; label: string };
+type Entry = { key: string; garments: Garment[]; label: string; reason?: string; custom?: boolean };
 type Running = { key: string; step: number; total: number; title: string; photo: string; started: number; startsAt?: number };
 // A short pause after pressing Try on, so an accidental press can be cancelled before any credit is used.
 const GRACE_MS = 2000;
@@ -25,9 +26,11 @@ export const STUDIO_TABS: { id: TabId; label: string }[] = [
   { id: "bottom", label: "Bottoms" },
   { id: "dress", label: "Dresses" },
   { id: "layer", label: "Jackets" },
+  { id: "shoes", label: "Shoes" },
+  { id: "accessory", label: "Accessories" },
 ];
-const NOUN: Record<Category, string> = { top: "top", bottom: "bottom", dress: "dress", layer: "jacket" };
-const ORDER: Category[] = ["layer", "top", "dress", "bottom"];
+const NOUN: Record<Category, string> = { top: "top", bottom: "bottom", dress: "dress", layer: "jacket", shoes: "shoes", accessory: "accessory" };
+const ORDER: Category[] = ["accessory", "layer", "top", "dress", "bottom", "shoes"];
 const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
 const now = () => performance.now();
 const idsKey = (gs: Garment[]) => gs.map((g) => g.id).sort().join();
@@ -69,12 +72,23 @@ function GarmentImage({ g, className = "" }: { g: Garment; className?: string })
 
 function EntryArt({ e }: { e: Entry }) {
   if (e.garments.length === 1) return <GarmentImage g={e.garments[0]} className="h-full w-full" />;
-  const gs = [...e.garments].sort((a, b) => ORDER.indexOf(a.category) - ORDER.indexOf(b.category));
+  const sorted = [...e.garments].sort((a, b) => ORDER.indexOf(a.category) - ORDER.indexOf(b.category));
+  const clothes = sorted.filter((g) => g.category !== "shoes" && g.category !== "accessory");
+  const extras = sorted.filter((g) => g.category === "shoes" || g.category === "accessory");
   return (
-    <span className="flex h-full w-full flex-col items-center justify-center">
-      {gs.map((g, i) => (
-        <GarmentImage key={g.id} g={g} className={`w-[78%] ${gs.length > 2 ? "h-[34%]" : "h-[48%]"} ${i ? "-mt-[6%]" : ""}`} />
-      ))}
+    <span className="flex h-full w-full items-center justify-center gap-[4%]">
+      <span className={`flex h-full flex-col items-center justify-center ${extras.length ? "w-[68%]" : "w-full"}`}>
+        {clothes.map((g, i) => (
+          <GarmentImage key={g.id} g={g} className={`w-[82%] ${clothes.length > 2 ? "h-[34%]" : clothes.length === 2 ? "h-[48%]" : "h-[80%]"} ${i ? "-mt-[6%]" : ""}`} />
+        ))}
+      </span>
+      {extras.length > 0 && (
+        <span className="flex h-full w-[26%] flex-col items-center justify-center gap-[6%]">
+          {extras.map((g) => (
+            <GarmentImage key={g.id} g={g} className="h-[24%] w-full" />
+          ))}
+        </span>
+      )}
     </span>
   );
 }
@@ -107,19 +121,18 @@ export default function Studio({
   goTo: (s: "closet" | "me") => void;
 }) {
   const reduce = useReducedMotion();
-  const [seed, setSeed] = useState(0);
+  // Looks the person put together, then the stylist's few best ideas (not every possible pair).
+  const [custom, setCustom] = useState<Entry[]>([]);
+  const [building, setBuilding] = useState(false);
+  const labelOf = (gs: Garment[]) => [...gs].sort((a, b) => ORDER.indexOf(a.category) - ORDER.indexOf(b.category)).map((g) => g.title).join(" + ");
   const outfits = useMemo<Entry[]>(() => {
-    const seen = new Set<string>();
-    return OCCASIONS.flatMap((o) => suggestOutfits(closet, o.id, { layer: seed % 2 === 1, count: 4 }))
-      .filter((o) => {
-        const k = idsKey(o.garments);
-        if (seen.has(k)) return false;
-        seen.add(k);
-        return true;
-      })
-      .slice(0, 12)
-      .map((o) => ({ key: `o:${idsKey(o.garments)}`, garments: o.garments, label: [...o.garments].sort((a, b) => ORDER.indexOf(a.category) - ORDER.indexOf(b.category)).map((g) => g.title).join(" + ") }));
-  }, [closet, seed]);
+    const live = custom.map((c) => ({ ...c, garments: c.garments.map((g) => closet.find((x) => x.id === g.id)).filter((g): g is Garment => !!g) })).filter((c) => c.garments.length);
+    const mine = new Set(live.map((c) => idsKey(c.garments)));
+    const ideas = recommendLooks(closet, person)
+      .filter((r) => !mine.has(idsKey(r.garments)))
+      .map((r) => ({ key: `o:${idsKey(r.garments)}`, garments: r.garments, label: labelOf(r.garments), reason: r.reason }));
+    return [...live, ...ideas];
+  }, [closet, custom, person]);
 
   const entriesFor = (t: TabId): Entry[] => (t === "outfits" ? outfits : closet.filter((g) => g.category === t).map((g) => ({ key: g.id, garments: [g], label: g.title })));
   const tabs = STUDIO_TABS.filter((t) => entriesFor(t.id).length > 0);
@@ -127,7 +140,7 @@ export default function Studio({
   const activeTab = tabs.some((t) => t.id === tab) ? tab : tabs[0]?.id ?? "outfits";
   const entries = entriesFor(activeTab);
   const [indexes, setIndexes] = useState<Record<TabId, number>>(() => {
-    const base = { outfits: 0, top: 0, bottom: 0, dress: 0, layer: 0 };
+    const base = { outfits: 0, top: 0, bottom: 0, dress: 0, layer: 0, shoes: 0, accessory: 0 };
     if (!initialFocus) return base;
     const i = closet.filter((g) => g.category === initialFocus.category).findIndex((g) => g.id === initialFocus.id);
     return { ...base, [initialFocus.category]: Math.max(0, i) };
@@ -404,8 +417,9 @@ export default function Studio({
         )}
       </motion.header>
 
-      {/* Categories */}
-      <nav aria-label="Categories" className="liquid no-scrollbar relative z-10 my-4 flex max-w-full shrink-0 gap-1 overflow-x-auto rounded-full p-1.5">
+      {/* Categories, and building a look by hand */}
+      <div className="relative z-10 my-4 flex max-w-full shrink-0 items-center gap-2">
+      <nav aria-label="Categories" className="liquid no-scrollbar flex min-w-0 gap-1 overflow-x-auto rounded-full p-1.5">
         {tabs.map((t) => (
           <button key={t.id} onClick={() => setTab(t.id)} className={`relative shrink-0 rounded-full px-4 py-1.5 text-sm transition-colors sm:px-5 ${activeTab === t.id ? "text-night" : "text-ink/75 hover:text-ink"}`}>
             {activeTab === t.id && <motion.span layoutId="tab-pill" className="absolute inset-0 rounded-full bg-ink" transition={{ type: "spring", stiffness: 420, damping: 34 }} />}
@@ -413,6 +427,12 @@ export default function Studio({
           </button>
         ))}
       </nav>
+      {closet.length > 1 && (
+        <button onClick={() => setBuilding(true)} className="liquid flex shrink-0 items-center gap-1.5 rounded-full px-4 py-2.5 text-sm transition hover:bg-white/10" title="Pick pieces yourself">
+          <Shirt size={15} /> <span className="hidden sm:inline">Build a look</span><span className="sm:hidden">Build</span>
+        </button>
+      )}
+      </div>
 
       {/* Cards */}
       <div ref={stageRef} className="relative min-h-0 w-full max-w-[1400px] flex-1 [perspective:1600px]" onWheel={onWheel}>
@@ -523,8 +543,11 @@ export default function Studio({
                             <p className="mt-0.5 truncate text-xs text-muted">
                               {e.garments.length === 1
                                 ? `${e.garments[0].color === "multi" ? "Multicolour" : cap(e.garments[0].color)} ${(guessKind(e.garments[0].title) ?? e.garments[0].kind ?? NOUN[e.garments[0].category]).toLowerCase()}`
-                                : `${e.garments.length} pieces from ${person.name}'s closet`}
+                                : e.custom
+                                  ? `Your look, ${e.garments.length} pieces`
+                                  : `Stylist's pick, ${e.garments.length} pieces`}
                             </p>
+                            {e.reason && center && <p className="mx-auto mt-1.5 line-clamp-2 max-w-[34ch] text-[11px] leading-snug text-moss">{e.reason}</p>}
                             {center && (
                               <div className="mt-4 flex justify-center gap-2">
                                 {res ? (
@@ -672,11 +695,7 @@ export default function Studio({
         ) : (
           <p className="hidden lg:block">Use ← → or swipe to browse.</p>
         )}
-        {activeTab === "outfits" && outfits.length > 1 && (
-          <button onClick={() => setSeed((s) => s + 1)} className="underline-offset-2 hover:text-ink hover:underline">
-            Shuffle outfit ideas
-          </button>
-        )}
+
       </div>
 
       {/* Consent, asked right where it's needed */}
@@ -741,6 +760,23 @@ export default function Studio({
           </motion.div>
         )}
       </AnimatePresence>
+
+      {building && (
+        <LookBuilder
+          person={person}
+          closet={closet}
+          initial={current && activeTab === "outfits" && current.custom ? current.garments : undefined}
+          onClose={() => setBuilding(false)}
+          onDone={(items) => {
+            setBuilding(false);
+            const entry: Entry = { key: `c:${idsKey(items)}`, garments: items, label: labelOf(items), custom: true };
+            setCustom((c) => [entry, ...c.filter((x) => x.key !== entry.key)]);
+            setTab("outfits");
+            setIndexes((s) => ({ ...s, outfits: 0 }));
+            setToast("Added to Outfits. Press Try on when ready.");
+          }}
+        />
+      )}
 
       {viewing && <ResultViewer {...viewing} onClose={() => setViewing(null)} />}
 

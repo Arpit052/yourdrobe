@@ -14,7 +14,7 @@ export async function preflight(person: Person, photo: PersonPhoto, garments: Ga
   const meta = photo.meta;
   if (meta) {
     for (const c of meta.checks) if (c.ok === false && c.id !== "res") issues.push(`Your photo: ${c.tip}`);
-    const needsLegs = garments.some((g) => g.category === "bottom" || g.category === "dress");
+    const needsLegs = garments.some((g) => g.category === "bottom" || g.category === "dress" || g.category === "shoes");
     const bodyChecked = !meta.checks.some((c) => c.id === "pose");
     if (needsLegs && bodyChecked && !meta.full) issues.push("Your photo doesn't show you head to feet, so trousers, skirts and dresses come out shorter or cut off. Add a full-length photo.");
   }
@@ -27,7 +27,7 @@ export async function preflight(person: Person, photo: PersonPhoto, garments: Ga
       // A one-shoulder cut is only a problem if it isn't meant to be worn that way.
       if (c.id === "asym" && g.wear && g.wear !== "Off one shoulder") continue;
       if (c.id === "asym" && g.wear === "Off one shoulder") continue;
-      if (c.id === "asym" && g.category === "bottom") continue;
+      if (c.id === "asym" && !["top", "dress", "layer"].includes(g.category)) continue;
       if (["single", "alone", "plain", "asym"].includes(c.id)) issues.push(`${g.title}: ${c.tip}`);
     }
     // Once they've said how to wear it, don't ask again.
