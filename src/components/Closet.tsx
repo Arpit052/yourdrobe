@@ -5,6 +5,7 @@ import { CircleAlert, CircleCheck, ImagePlus, Pencil, Plus, Sparkles, Trash2, X 
 import { CATEGORIES, COLORS, COLOR_HEX, KINDS, OCCASIONS, guessKind, kindCategory, type Category, type Color, type Garment, type Occasion, FITS, WEARS } from "@/lib/types";
 import { detectColor } from "@/lib/color";
 import { compressImage } from "@/lib/image";
+import { suggestOccasions } from "@/lib/occasions";
 import { uid } from "@/lib/store";
 import { makeSampleCloset } from "@/lib/samples";
 import { checkGarmentPhoto, type Check } from "@/lib/quality";
@@ -192,7 +193,15 @@ function GarmentForm({ onSave, onCancel, initial }: { onSave: (g: Garment) => vo
     };
   }, [image]);
 
-  const toggle = (o: Occasion) => setOccasions((s) => (s.includes(o) ? s.filter((x) => x !== o) : [...s, o]));
+  // Occasions follow the stylist's suggestion until the user picks their own.
+  const [occTouched, setOccTouched] = useState(!!initial);
+  const suggested = suggestOccasions({ kind, category, color, fit, title });
+  const shownOcc = occTouched ? occasions : suggested;
+  const toggle = (o: Occasion) => {
+    const base = occTouched ? occasions : suggested;
+    setOccTouched(true);
+    setOccasions(base.includes(o) ? base.filter((x) => x !== o) : [...base, o]);
+  };
 
   async function onFile(f?: File | null) {
     if (!f) return;
@@ -218,7 +227,7 @@ function GarmentForm({ onSave, onCancel, initial }: { onSave: (g: Garment) => vo
   }
 
   const nameOk = title.trim().length >= 3;
-  const canSave = image && nameOk && occasions.length > 0;
+  const canSave = image && nameOk && shownOcc.length > 0;
 
   return (
     <div className="mb-8 grid gap-6 rounded-[28px] border border-line bg-white/5 p-4 sm:grid-cols-[240px_1fr] sm:p-5">
@@ -380,10 +389,18 @@ function GarmentForm({ onSave, onCancel, initial }: { onSave: (g: Garment) => vo
           </div>
         </div>
         <div>
-          <span className="label">Good for</span>
+          <span className="label">
+            Good for
+            {!occTouched && <span className="ml-2 rounded-full bg-moss-soft px-2 py-0.5 text-[10px] text-moss">suggested from type, colour and fit</span>}
+            {occTouched && JSON.stringify([...occasions].sort()) !== JSON.stringify([...suggested].sort()) && (
+              <button type="button" onClick={() => setOccTouched(false)} className="ml-2 text-[11px] text-muted underline underline-offset-2 hover:text-ink">
+                use suggestion
+              </button>
+            )}
+          </span>
           <div className="flex flex-wrap gap-2">
             {OCCASIONS.map((o) => (
-              <button key={o.id} type="button" className="chip" data-on={occasions.includes(o.id)} onClick={() => toggle(o.id)}>
+              <button key={o.id} type="button" className="chip" data-on={shownOcc.includes(o.id)} onClick={() => toggle(o.id)}>
                 {o.label}
               </button>
             ))}
@@ -405,7 +422,7 @@ function GarmentForm({ onSave, onCancel, initial }: { onSave: (g: Garment) => vo
                 wear: WEARS[category].some((w) => w.label === wear && w.words) ? wear : undefined,
                 source,
                 color,
-                occasions,
+                occasions: shownOcc,
                 image: image!,
                 wearCount: initial?.wearCount ?? 0,
                 lastWorn: initial?.lastWorn ?? null,
