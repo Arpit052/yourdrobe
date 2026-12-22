@@ -26,7 +26,7 @@ export default function ProfileEditor({
   const [camera, setCamera] = useState(false);
   const setPhotos = (fn: (p: PersonPhoto[]) => PersonPhoto[]) => setPhotosState(fn);
 
-  const draft: Person = { id: initial?.id ?? "draft", name: name || "New profile", hue, photos, consent, createdAt: initial?.createdAt ?? 0 };
+  const draft: Person = { id: initial?.id ?? "draft", name: name || "You", hue, photos, consent, createdAt: initial?.createdAt ?? 0 };
   const checking = photos.some((p) => !p.meta);
   const canSave = name.trim().length >= 1 && photos.length > 0 && consent;
 
@@ -51,7 +51,7 @@ export default function ProfileEditor({
             {/* Live preview of the profile tile */}
             <div className="flex flex-col items-center gap-3 md:items-start">
               <div className="relative">
-                <span className="absolute -inset-6 rounded-full opacity-60 blur-2xl" style={{ background: hueBg(hue) }} />
+                <span className="absolute -inset-6 rounded-full opacity-25 blur-2xl" style={{ background: hueBg(hue) }} />
                 <Avatar person={draft} className="relative h-40 w-40 text-[1.6rem] shadow-2xl ring-2 ring-white/30" />
               </div>
               <p className="font-display text-3xl">{name || "Your name"}</p>
