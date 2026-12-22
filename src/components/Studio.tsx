@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { ChevronLeft, ChevronRight, Download, Eye, Leaf, LoaderCircle, Pencil, Plus, RefreshCw, RotateCcw, Sparkles } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, Eye, Leaf, LoaderCircle, Maximize2, Pencil, Plus, RefreshCw, RotateCcw, Sparkles } from "lucide-react";
 import { OCCASIONS, guessKind, type Category, type Garment, type Look, type Person, type PersonPhoto } from "@/lib/types";
 import { suggestOutfits } from "@/lib/suggest";
 import { LockedError, getPasscode, peekOutfit, setPasscode, tryOnOutfit, warmGarment, warmPhoto } from "@/lib/tryon";
@@ -9,6 +9,7 @@ import { pickPhoto } from "@/lib/pick";
 import { getDisplay, type Display } from "@/lib/cutout";
 import { uid } from "@/lib/store";
 import Avatar from "./Avatar";
+import ResultViewer from "./ResultViewer";
 import ProfileMenu, { type ProfileMenuActions } from "./ProfileMenu";
 
 type TabId = "outfits" | Category;
@@ -163,6 +164,7 @@ export default function Studio({
   const [askCode, setAskCode] = useState<{ wrong: boolean; fresh?: boolean } | null>(null);
   const [code, setCode] = useState("");
   const [toast, setToast] = useState<string | null>(null);
+  const [viewing, setViewing] = useState<{ after: string; before?: string; title: string; caption?: string } | null>(null);
   const rkey = (e: Entry, p: PersonPhoto) => `${e.key}|${p.id}`;
 
   // Load earlier try-ons for the cards around you, free.
@@ -521,9 +523,19 @@ export default function Studio({
                               {pk && !peeking && `, photo ${pk.index + 1}`}
                             </span>
                             {center && (
-                              <button onClick={() => setFlipped((f) => ({ ...f, [e.key]: false }))} className="flex h-9 w-9 items-center justify-center rounded-full bg-black/45 backdrop-blur hover:bg-black/65" aria-label="Show the garment" title="Show the garment">
-                                <RotateCcw size={15} />
-                              </button>
+                              <div className="flex gap-1.5">
+                                <button
+                                  onClick={() => setViewing({ after: res, before: pk?.photo.src, title: e.label, caption: lastRun[k]?.credits ? `Ready in ${lastRun[k].seconds.toFixed(1)}s` : undefined })}
+                                  className="flex h-9 w-9 items-center justify-center rounded-full bg-black/45 backdrop-blur hover:bg-black/65"
+                                  aria-label="View full size"
+                                  title="View full size"
+                                >
+                                  <Maximize2 size={15} />
+                                </button>
+                                <button onClick={() => setFlipped((f) => ({ ...f, [e.key]: false }))} className="flex h-9 w-9 items-center justify-center rounded-full bg-black/45 backdrop-blur hover:bg-black/65" aria-label="Show the garment" title="Show the garment">
+                                  <RotateCcw size={15} />
+                                </button>
+                              </div>
                             )}
                           </div>
                           {demo && center && (
@@ -641,6 +653,8 @@ export default function Studio({
           </motion.div>
         )}
       </AnimatePresence>
+      {viewing && <ResultViewer {...viewing} onClose={() => setViewing(null)} />}
+
       {/* Access code: the live site spends real credits only for people who have it */}
       <AnimatePresence>
         {askCode && (

@@ -71,7 +71,7 @@ export default function Looks({
             <motion.div layoutId={`look-${open.id}`} className="glass-strong w-full max-w-md overflow-hidden rounded-[32px]" onClick={(e) => e.stopPropagation()}>
               <div className="relative">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={open.image} alt={open.name} className="max-h-[65vh] w-full object-cover" />
+                <img src={open.image} alt={open.name} className="max-h-[65vh] w-full bg-black/40 object-contain" />
                 <button onClick={() => setOpen(null)} className="absolute top-3 right-3 flex h-10 w-10 items-center justify-center rounded-full bg-black/50 backdrop-blur" aria-label="Close">
                   <X size={16} />
                 </button>
