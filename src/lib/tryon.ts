@@ -242,6 +242,22 @@ export async function peekOutfit(pid: string, personPhoto: string, garments: Gar
 }
 
 /**
+ * Exactly how many credits this outfit will use on this photo. Layers already made in the same order
+ * are reused; once one layer has to be made, every layer above it is new too (it goes on a new photo).
+ */
+export async function creditsNeeded(pid: string, personPhoto: string, garments: Garment[], fresh = false): Promise<number> {
+  if (!garments.length) return 0;
+  const { keys } = await chainKeys(personPhoto, garments);
+  if (fresh) return 1;
+  let reused = 0;
+  for (const k of keys) {
+    if (!(await getCached(pid, k))) break;
+    reused++;
+  }
+  return keys.length - reused;
+}
+
+/**
  * Put a whole outfit on the person, one garment at a time (bottom → top → jacket).
  * Each step feeds the previous result in as the new person photo, and every step is cached.
  */

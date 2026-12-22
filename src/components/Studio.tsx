@@ -5,7 +5,7 @@ import { ChevronLeft, ChevronRight, Download, Eye, Leaf, LoaderCircle, Maximize2
 import { OCCASIONS, guessKind, type Category, type Garment, type Look, type Person, type PersonPhoto } from "@/lib/types";
 import { recommendLooks } from "@/lib/suggest";
 import LookBuilder from "./LookBuilder";
-import { LockedError, getPasscode, peekOutfit, setPasscode, tryOnOutfit, warmGarment, warmPhoto } from "@/lib/tryon";
+import { LockedError, creditsNeeded, getPasscode, peekOutfit, setPasscode, tryOnOutfit, warmGarment, warmPhoto } from "@/lib/tryon";
 import { pickPhoto } from "@/lib/pick";
 import { preflight } from "@/lib/preflight";
 import { getDisplay, type Display } from "@/lib/cutout";
@@ -179,6 +179,8 @@ export default function Studio({
   const [askConsent, setAskConsent] = useState(false);
   const [askCode, setAskCode] = useState<{ wrong: boolean; fresh?: boolean } | null>(null);
   const [warn, setWarn] = useState<{ issues: string[]; fresh?: boolean; credits: number } | null>(null);
+  // What the card in focus will cost, worked out from what's already been made.
+  const [cost, setCost] = useState<{ key: string; n: number } | null>(null);
   const [checking, setChecking] = useState(false);
   const [code, setCode] = useState("");
   const [toast, setToast] = useState<string | null>(null);
@@ -211,6 +213,18 @@ export default function Studio({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visibleKey, person.id]);
+
+  const costKey = current && currentPick ? `${current.key}|${currentPick.photo.id}|${Object.keys(results).length}` : "";
+  useEffect(() => {
+    if (!costKey || !current || !currentPick) return;
+    let gone = false;
+    creditsNeeded(person.id, currentPick.photo.src, current.garments).then((n) => !gone && setCost({ key: costKey, n }));
+    return () => {
+      gone = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [costKey]);
+  const costNow = cost && cost.key === costKey ? cost.n : null;
 
   // Upload the photo the next try-on will use in the background, so "Try on" starts straight away.
   const warmSrc = !demo && person.consent && currentPick ? currentPick.photo.src : "";
@@ -247,7 +261,7 @@ export default function Studio({
       const issues = await preflight(person, pk.photo, current.garments).catch(() => []);
       setChecking(false);
       if (issues.length) {
-        return setWarn({ issues, fresh: opts.fresh, credits: opts.fresh ? 1 : current.garments.length });
+        return setWarn({ issues, fresh: opts.fresh, credits: opts.fresh ? 1 : await creditsNeeded(person.id, pk.photo.src, current.garments) });
       }
     }
     setError("");
@@ -557,6 +571,11 @@ export default function Studio({
                                 ) : (
                                   <button onClick={() => tryOn()} disabled={!!running || !pk} className="btn px-6">
                                     <Sparkles size={16} /> Try on {person.name}
+                                    {!demo && costNow !== null && e.garments.length > 1 && (
+                                      <span className="ml-1 rounded-full bg-night/10 px-2 py-0.5 text-[11px] font-medium">
+                                        {costNow === 0 ? "free" : `${costNow} credit${costNow === 1 ? "" : "s"}`}
+                                      </span>
+                                    )}
                                   </button>
                                 )}
                                 {e.garments.length === 1 && (
@@ -753,7 +772,7 @@ export default function Studio({
                     tryOn({ fresh, consented: true, confirmed: true });
                   }}
                 >
-                  <Sparkles size={15} /> Try anyway{warn.credits > 1 ? ` · up to ${warn.credits} credits` : " · 1 credit"}
+                  <Sparkles size={15} /> Try anyway · {warn.credits} credit{warn.credits === 1 ? "" : "s"}
                 </button>
               </div>
             </motion.div>
