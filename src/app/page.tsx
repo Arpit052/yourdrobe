@@ -129,7 +129,7 @@ export default function Home() {
       // Photos saved before checks existed get checked now, quietly.
       for (const p of list)
         for (const ph of p.photos)
-          if (!ph.meta)
+          if (!ph.meta || ph.meta.face === undefined)
             analyzePersonPhoto(ph.src)
               .then((meta) => updatePerson(p.id, (x) => ({ ...x, photos: x.photos.map((y) => (y.id === ph.id ? { ...y, meta } : y)) })))
               .catch(() => {});

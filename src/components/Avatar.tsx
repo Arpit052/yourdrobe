@@ -1,11 +1,21 @@
 "use client";
 import type { Person } from "@/lib/types";
 
-/** The best head-and-shoulders crop this profile has. */
+/**
+ * The profile picture: the photo the person chose, or else the clearest face.
+ * The clearest face is the largest head-and-shoulders crop, which isn't always the best try-on photo.
+ */
+export function coverPhoto(p: Person) {
+  const chosen = p.coverId ? p.photos.find((x) => x.id === p.coverId) : undefined;
+  if (chosen) return chosen;
+  const light = (x: Person["photos"][number]) => (x.meta?.checks.find((c) => c.id === "light")?.ok === false ? 0.6 : 1);
+  const rank = (x: Person["photos"][number]) => (x.meta?.face ?? (x.meta?.full ? 0 : 1)) * light(x);
+  return [...p.photos].sort((a, b) => rank(b) - rank(a))[0];
+}
+
 export function avatarOf(p: Person): string | null {
-  const withAvatar = p.photos.filter((x) => x.meta?.avatar);
-  if (withAvatar.length) return withAvatar.reduce((a, b) => ((b.meta?.score ?? 0) > (a.meta?.score ?? 0) ? b : a)).meta!.avatar;
-  return p.photos[0]?.src ?? null;
+  const ph = coverPhoto(p);
+  return ph ? (ph.meta?.avatar ?? ph.src) : null;
 }
 
 export const hueBg = (h: number) => `linear-gradient(140deg, hsl(${h} 70% 62%), hsl(${(h + 40) % 360} 55% 38%))`;

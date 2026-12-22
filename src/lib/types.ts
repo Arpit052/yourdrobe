@@ -103,6 +103,8 @@ export interface PhotoMeta {
   score: number;
   /** Square head-and-shoulders crop, used as the profile picture. */
   avatar: string | null;
+  /** Size in pixels of the face crop in the original photo: bigger means a sharper profile picture. 0 if no face was found. */
+  face?: number;
   checks: { id: string; ok: boolean | null; label: string; tip: string }[];
 }
 
@@ -119,6 +121,8 @@ export interface Person {
   /** Accent hue (0–360) for this profile's glow. */
   hue: number;
   photos: PersonPhoto[];
+  /** The photo chosen for the profile picture. When unset, the clearest face is picked automatically. */
+  coverId?: string;
   consent: boolean;
   createdAt: number;
 }

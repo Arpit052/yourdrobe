@@ -56,6 +56,7 @@ export async function analyzePersonPhoto(src: string): Promise<PhotoMeta> {
   let bodyFrac = 0;
   // Default avatar: the top-centre of the photo.
   let avatar: string | null = crop(img, img.width / 2, Math.min(img.width, img.height) * 0.4, Math.min(img.width, img.height) * 0.7);
+  let face = 0;
   try {
     const pose = await loadPoseImage();
     const res = pose.detect(img);
@@ -78,6 +79,7 @@ export async function analyzePersonPhoto(src: string): Promise<PhotoMeta> {
       const shY = ((p[11].y + p[12].y) / 2) * H;
       const size = Math.max(sw * 2.1, H * 0.16);
       avatar = crop(img, cx, shY - size * 0.18, size);
+      face = Math.round(size);
       if (inFrame(23) && inFrame(24)) {
         const hipY = ((p[23].y + p[24].y) / 2) * H;
         const torso = Math.abs(hipY - shY) || 1;
@@ -100,7 +102,7 @@ export async function analyzePersonPhoto(src: string): Promise<PhotoMeta> {
   const failed = checks.filter((c) => c.ok === false).length;
   // Passing checks matters most; a larger body in frame gives finer detail.
   const score = passed * 10 - failed * 12 + Math.min(bodyFrac, 0.45) * 20 + (full ? 4 : 0);
-  return { full, score, avatar, checks };
+  return { full, score, avatar, face, checks };
 }
 
 /** Same checks, as a plain list (used where only the checklist is shown). */

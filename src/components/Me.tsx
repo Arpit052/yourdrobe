@@ -1,8 +1,8 @@
 "use client";
 import { useState } from "react";
-import { Pencil, Repeat2, Sparkles } from "lucide-react";
+import { Check, ImageIcon, Pencil, Repeat2, Sparkles } from "lucide-react";
 import type { Garment, Look, Person, PersonPhoto } from "@/lib/types";
-import Avatar, { hueBg } from "./Avatar";
+import Avatar, { coverPhoto, hueBg } from "./Avatar";
 import PhotoSlots, { addPhoto } from "./PhotoSlots";
 import CameraCapture from "./CameraCapture";
 
@@ -24,6 +24,8 @@ export default function Me({
   onSwitch: () => void;
 }) {
   const [camera, setCamera] = useState(false);
+  const [coverOpen, setCoverOpen] = useState(false);
+  const auto = coverPhoto({ ...person, coverId: undefined });
   const [now] = useState(() => Date.now());
   const setPhotos = (fn: (p: PersonPhoto[]) => PersonPhoto[]) => updatePerson((p) => ({ ...p, photos: fn(p.photos) }));
 
@@ -47,6 +49,55 @@ export default function Me({
             <button className="btn-ghost" onClick={onEditProfile}>
               <Pencil size={14} /> Edit name and colour
             </button>
+            {person.photos.length > 1 && (
+              <div className="relative">
+                <button className="btn-ghost" onClick={() => setCoverOpen((o) => !o)} aria-expanded={coverOpen}>
+                  <ImageIcon size={14} /> Change profile photo
+                </button>
+                {coverOpen && (
+                  <div className="liquid-strong absolute left-0 top-full z-30 mt-2 w-max max-w-[86vw] rounded-3xl p-3" role="dialog" aria-label="Choose the profile photo">
+                    <p className="mb-2 px-1 text-xs text-muted">Pick the photo for {person.name}&apos;s profile picture.</p>
+                    <div className="flex gap-2">
+                      {person.photos.map((ph, i) => {
+                        const on = person.coverId ? person.coverId === ph.id : false;
+                        return (
+                          <button
+                            key={ph.id}
+                            onClick={() => {
+                              updatePerson((p) => ({ ...p, coverId: ph.id }));
+                              setCoverOpen(false);
+                            }}
+                            className={`relative h-20 w-20 overflow-hidden rounded-2xl ring-2 transition ${on ? "ring-ink" : "ring-transparent hover:ring-white/50"}`}
+                            aria-label={`Use photo ${i + 1}`}
+                            aria-pressed={on}
+                          >
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img src={ph.meta?.avatar ?? ph.src} alt="" className="h-full w-full object-cover" />
+                            {on && (
+                              <span className="absolute right-1 top-1 grid h-5 w-5 place-items-center rounded-full bg-ink text-night">
+                                <Check size={12} />
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <button
+                      onClick={() => {
+                        updatePerson((p) => ({ ...p, coverId: undefined }));
+                        setCoverOpen(false);
+                      }}
+                      className={`mt-2 flex w-full items-center gap-2 rounded-2xl px-2 py-2 text-left text-sm transition hover:bg-white/10 ${person.coverId ? "" : "bg-white/10"}`}
+                      aria-pressed={!person.coverId}
+                    >
+                      {!person.coverId ? <Check size={14} /> : <span className="w-[14px]" />}
+                      Automatic
+                      <span className="text-xs text-muted">(clearest face{auto ? `, photo ${person.photos.indexOf(auto) + 1}` : ""})</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
             <button className="btn-ghost" onClick={onSwitch}>
               <Repeat2 size={14} /> Switch profile
             </button>
