@@ -23,10 +23,11 @@ export default function ProfileEditor({
   const [hue, setHue] = useState(() => initial?.hue ?? HUES[Math.floor(Math.random() * HUES.length)]);
   const [photos, setPhotosState] = useState<PersonPhoto[]>(initial?.photos ?? []);
   const [consent, setConsent] = useState(initial?.consent ?? false);
+  const [wears, setWears] = useState<Person["wears"]>(initial?.wears);
   const [camera, setCamera] = useState(false);
   const setPhotos = (fn: (p: PersonPhoto[]) => PersonPhoto[]) => setPhotosState(fn);
 
-  const draft: Person = { id: initial?.id ?? "draft", name: name || "You", hue, photos, consent, createdAt: initial?.createdAt ?? 0 };
+  const draft: Person = { id: initial?.id ?? "draft", name: name || "You", hue, photos, wears, consent, createdAt: initial?.createdAt ?? 0 };
   const checking = photos.some((p) => !p.meta);
   const canSave = name.trim().length >= 1 && photos.length > 0 && consent;
 
@@ -74,6 +75,18 @@ export default function ProfileEditor({
               <div>
                 <label className="label" htmlFor="p-name">Name</label>
                 <input id="p-name" className="field text-base" placeholder="Aarav" value={name} maxLength={24} autoFocus={!initial} onChange={(e) => setName(e.target.value)} />
+              </div>
+
+              <div>
+                <span className="label">Usually wears</span>
+                <div className="flex flex-wrap gap-2">
+                  {([["menswear", "Menswear"], ["womenswear", "Womenswear"], ["both", "Both"]] as const).map(([v, l]) => (
+                    <button key={v} type="button" className="chip" data-on={wears === v} onClick={() => setWears(wears === v ? undefined : v)} aria-pressed={wears === v}>
+                      {l}
+                    </button>
+                  ))}
+                </div>
+                <p className="mt-1.5 text-xs text-muted">Optional. yourdrobe uses it to warn you before trying on a piece cut for a different body.</p>
               </div>
 
               <div>

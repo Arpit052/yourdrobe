@@ -1,5 +1,6 @@
 "use client";
-import type { Garment, PersonPhoto } from "./types";
+import type { Garment, Person, PersonPhoto } from "./types";
+import { styleNote } from "./style";
 import { checkGarmentPhoto } from "./quality";
 
 const garmentChecks = new Map<string, Promise<{ id: string; ok: boolean | null; tip: string }[]>>();
@@ -8,7 +9,7 @@ const garmentChecks = new Map<string, Promise<{ id: string; ok: boolean | null; 
  * Reasons this try-on is likely to come out weak, found before any credit is spent.
  * Empty when everything looks fine.
  */
-export async function preflight(photo: PersonPhoto, garments: Garment[]): Promise<string[]> {
+export async function preflight(person: Person, photo: PersonPhoto, garments: Garment[]): Promise<string[]> {
   const issues: string[] = [];
   const meta = photo.meta;
   if (meta) {
@@ -21,7 +22,17 @@ export async function preflight(photo: PersonPhoto, garments: Garment[]): Promis
     const key = `${g.id}:${g.image.length}`;
     if (!garmentChecks.has(key)) garmentChecks.set(key, checkGarmentPhoto(g.image).catch(() => []));
     const checks = await garmentChecks.get(key)!;
-    for (const c of checks) if (c.ok === false && (c.id === "single" || c.id === "alone" || c.id === "plain")) issues.push(`${g.title}: ${c.tip}`);
+    for (const c of checks) {
+      if (c.ok !== false) continue;
+      // A one-shoulder cut is only a problem if it isn't meant to be worn that way.
+      if (c.id === "asym" && g.wear && g.wear !== "Off one shoulder") continue;
+      if (c.id === "asym" && g.wear === "Off one shoulder") continue;
+      if (c.id === "asym" && g.category === "bottom") continue;
+      if (["single", "alone", "plain", "asym"].includes(c.id)) issues.push(`${g.title}: ${c.tip}`);
+    }
+    // Once they've said how to wear it, don't ask again.
+    const note = g.wear ? null : styleNote(person, g);
+    if (note) issues.push(note);
   }
   return issues;
 }

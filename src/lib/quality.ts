@@ -119,6 +119,8 @@ export async function checkGarmentPhoto(src: string): Promise<Check[]> {
     { id: "light", ok: light > 60, label: "Well lit", tip: "Too dark. Photograph it in daylight so colours stay true." },
   ];
   if (plain > 0.8) {
+    const asym = oneShoulder(px, w, h);
+    if (asym) checks.push({ id: "asym", ok: false, label: "Regular neckline", tip: "This looks cut off one shoulder. The try-on copies that, and can add straps or bare skin. Pick How to wear it: Both shoulders, or use a photo with a regular neckline." });
     const items = countItems(px, w, h);
     checks.push({ id: "single", ok: items <= 1, label: "One piece only", tip: "There seem to be several items in this photo. Crop it to just this piece, or the try-on may refuse it." });
   }
@@ -139,7 +141,11 @@ export async function checkGarmentPhoto(src: string): Promise<Check[]> {
   return checks;
 }
 
-/** Roughly how many separate items sit on a plain background (big blobs that don't touch). */
+/**
+ * Roughly how many separate items sit on a plain background: big blobs that don't touch.
+ * A low threshold keeps a white tee on a light grey background as one piece (not its print),
+ * and blobs whose boxes overlap count as one item.
+ */
 function countItems(px: Uint8ClampedArray, w: number, h: number) {
   const { bg } = borderInfo(px, w, h);
   const S = 96, k = Math.max(w, h) / S;
@@ -148,19 +154,20 @@ function countItems(px: Uint8ClampedArray, w: number, h: number) {
   for (let y = 0; y < H; y++)
     for (let x = 0; x < W; x++) {
       const o = (Math.min(h - 1, Math.floor(y * k)) * w + Math.min(w - 1, Math.floor(x * k))) * 4;
-      mask[y * W + x] = Math.abs(px[o] - bg[0]) + Math.abs(px[o + 1] - bg[1]) + Math.abs(px[o + 2] - bg[2]) > 60 ? 1 : 0;
+      mask[y * W + x] = Math.abs(px[o] - bg[0]) + Math.abs(px[o + 1] - bg[1]) + Math.abs(px[o + 2] - bg[2]) > 25 ? 1 : 0;
     }
   const seen = new Uint8Array(W * H);
-  const sizes: number[] = [];
+  const blobs: { n: number; x0: number; y0: number; x1: number; y1: number }[] = [];
   for (let i = 0; i < W * H; i++) {
     if (!mask[i] || seen[i]) continue;
-    let n = 0;
+    const b = { n: 0, x0: W, y0: H, x1: 0, y1: 0 };
     const stack = [i];
     seen[i] = 1;
     while (stack.length) {
       const j = stack.pop()!;
-      n++;
       const x = j % W, y = (j / W) | 0;
+      b.n++;
+      b.x0 = Math.min(b.x0, x); b.x1 = Math.max(b.x1, x); b.y0 = Math.min(b.y0, y); b.y1 = Math.max(b.y1, y);
       for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
         const nx = x + dx, ny = y + dy;
         if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
@@ -171,8 +178,57 @@ function countItems(px: Uint8ClampedArray, w: number, h: number) {
         }
       }
     }
-    sizes.push(n);
+    blobs.push(b);
   }
-  const total = sizes.reduce((a, b) => a + b, 0) || 1;
-  return sizes.filter((n) => n / total > 0.12).length;
+  const total = blobs.reduce((a, b) => a + b.n, 0) || 1;
+  const e = 0.03 * Math.max(W, H);
+  const groups: { x0: number; y0: number; x1: number; y1: number; n: number }[] = [];
+  for (const b of blobs.filter((b) => b.n / total > 0.03)) {
+    let box = { x0: b.x0 - e, y0: b.y0 - e, x1: b.x1 + e, y1: b.y1 + e, n: b.n };
+    for (let merged = true; merged; ) {
+      merged = false;
+      for (const g of groups)
+        if (!(box.x1 < g.x0 || g.x1 < box.x0 || box.y1 < g.y0 || g.y1 < box.y0)) {
+          groups.splice(groups.indexOf(g), 1);
+          box = { x0: Math.min(box.x0, g.x0), y0: Math.min(box.y0, g.y0), x1: Math.max(box.x1, g.x1), y1: Math.max(box.y1, g.y1), n: box.n + g.n };
+          merged = true;
+          break;
+        }
+    }
+    groups.push(box);
+  }
+  return groups.filter((g) => g.n / total > 0.12).length;
+}
+
+/** True when one shoulder sits much lower than the other: an off-shoulder or one-shoulder cut. */
+function oneShoulder(px: Uint8ClampedArray, w: number, h: number) {
+  const { bg } = borderInfo(px, w, h);
+  const far = (x: number, y: number) => {
+    const o = (y * w + x) * 4;
+    return Math.abs(px[o] - bg[0]) + Math.abs(px[o + 1] - bg[1]) + Math.abs(px[o + 2] - bg[2]) > 40;
+  };
+  // Garment bounds
+  let top = h, bottom = 0, left = w, right = 0;
+  for (let y = 0; y < h; y += 2)
+    for (let x = 0; x < w; x += 2)
+      if (far(x, y)) {
+        if (y < top) top = y;
+        if (y > bottom) bottom = y;
+        if (x < left) left = x;
+        if (x > right) right = x;
+      }
+  const gw = right - left, gh = bottom - top;
+  if (gw < w * 0.3 || gh < h * 0.3) return false;
+  // First garment row in two bands at the shoulders (20–35% in from each side).
+  const firstRow = (x0: number, x1: number) => {
+    for (let y = top; y < bottom; y++) {
+      let n = 0;
+      for (let x = x0; x < x1; x++) if (far(x, y)) n++;
+      if (n > (x1 - x0) * 0.5) return y;
+    }
+    return bottom;
+  };
+  const l = firstRow(Math.round(left + gw * 0.2), Math.round(left + gw * 0.35));
+  const r = firstRow(Math.round(right - gw * 0.35), Math.round(right - gw * 0.2));
+  return Math.abs(l - r) > gh * 0.11;
 }

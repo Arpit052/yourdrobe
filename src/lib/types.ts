@@ -67,6 +67,8 @@ export interface Garment {
   fit?: string;
   /** How it's worn, e.g. "Both shoulders" or "Tucked in". Unset means as in the photo. */
   wear?: string;
+  /** The photo's file name when it was added, e.g. "Womens_Mid_Rise_Wide_Leg_Jeans.jpg": a hint of how the piece is cut. */
+  source?: string;
   color: Color;
   occasions: Occasion[];
   image: string; // compressed data URL
@@ -125,6 +127,8 @@ export interface Person {
   photos: PersonPhoto[];
   /** The photo chosen for the profile picture. When unset, the clearest face is picked automatically. */
   coverId?: string;
+  /** What this person usually wears, so the app can warn when a piece is cut for a different body. Optional. */
+  wears?: "menswear" | "womenswear" | "both";
   consent: boolean;
   createdAt: number;
 }

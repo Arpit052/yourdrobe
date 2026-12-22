@@ -174,6 +174,7 @@ function GarmentForm({ onSave, onCancel, initial }: { onSave: (g: Garment) => vo
   const [kind, setKind] = useState<string>(initial?.kind ?? (initial ? "" : "T-shirt"));
   const [kindTouched, setKindTouched] = useState(!!initial?.kind);
   const [fit, setFit] = useState<string>(initial?.fit ?? "Regular");
+  const [source, setSource] = useState<string | undefined>(initial?.source);
   const [wear, setWear] = useState<string>(initial?.wear ?? "As in the photo");
   const [color, setColor] = useState<Color>(initial?.color ?? "black");
   const [autoColor, setAutoColor] = useState(false);
@@ -201,6 +202,7 @@ function GarmentForm({ onSave, onCancel, initial }: { onSave: (g: Garment) => vo
     try {
       const src = await compressImage(f, 1280);
       setImage(src);
+      setSource(f.name);
       // Suggest the main colour from the photo; the user can still change it.
       detectColor(src)
         .then((c) => {
@@ -401,6 +403,7 @@ function GarmentForm({ onSave, onCancel, initial }: { onSave: (g: Garment) => vo
                 kind: kind || undefined,
                 fit: fit && fit !== "Regular" && FITS[category].includes(fit) ? fit : undefined,
                 wear: WEARS[category].some((w) => w.label === wear && w.words) ? wear : undefined,
+                source,
                 color,
                 occasions,
                 image: image!,

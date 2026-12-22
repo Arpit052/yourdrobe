@@ -228,7 +228,7 @@ export default function Studio({
     // Before spending credits, say if the photos are likely to give a weak result.
     if (!demo && !opts.confirmed) {
       setChecking(true);
-      const issues = await preflight(pk.photo, current.garments).catch(() => []);
+      const issues = await preflight(person, pk.photo, current.garments).catch(() => []);
       setChecking(false);
       if (issues.length) {
         return setWarn({ issues, fresh: opts.fresh, credits: opts.fresh ? 1 : current.garments.length });
@@ -684,8 +684,15 @@ export default function Studio({
                 ))}
               </ul>
               <div className="mt-5 flex flex-wrap gap-2">
-                <button className="btn-ghost flex-1 justify-center" onClick={() => setWarn(null)}>
-                  Fix first
+                <button
+                  className="btn-ghost flex-1 justify-center"
+                  onClick={() => {
+                    setWarn(null);
+                    // One piece: open it so it can be fixed straight away.
+                    if (current && current.garments.length === 1) onEdit(current.garments[0]);
+                  }}
+                >
+                  {current && current.garments.length === 1 ? "Edit this piece" : "Fix first"}
                 </button>
                 <button
                   className="btn flex-1 justify-center"
