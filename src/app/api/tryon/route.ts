@@ -74,10 +74,12 @@ export async function POST(req: Request) {
   try {
     const started = Date.now();
     const clothsy = new Clothsy({ baseUrl: process.env.CLOTHSY_BASE_URL || undefined });
-    const [personImg, garmentImg] = await Promise.all([
-      clothsy.images.upload(person.bytes, { contentType: person.contentType, filename: "person" }),
-      clothsy.images.upload(garment.bytes, { contentType: garment.contentType, filename: "garment" }),
-    ]);
+    // Upload each photo on its own, so a rejection says which photo it was.
+    const upload = (img: typeof person, which: "person" | "garment") =>
+      clothsy.images.upload(img.bytes, { contentType: img.contentType, filename: which }).catch((e) => {
+        throw Object.assign(e, { which });
+      });
+    const [personImg, garmentImg] = await Promise.all([upload(person, "person"), upload(garment, "garment")]);
 
     const result = await clothsy.tryons.run({
       person: { imageId: personImg.id },
@@ -101,8 +103,13 @@ export async function POST(req: Request) {
     });
   } catch (e) {
     const status = e instanceof ClothsyError && e.status ? e.status : 500;
-    if (e instanceof ClothsyError) console.error("Clothsy error:", e.code, e.message);
+    const code = e instanceof ClothsyError ? e.code : undefined;
+    // Which photo was the problem: from the upload step, or from the code the try-on returned.
+    let which = (e as { which?: string }).which;
+    if (!which && code === "PERSON_PHOTO_REJECTED") which = "person";
+    if (!which && code === "GARMENT_REJECTED") which = "garment";
+    if (e instanceof ClothsyError) console.error("Clothsy error:", code, which ?? "unknown photo", e.message);
     else console.error(e);
-    return NextResponse.json({ error: friendlyMessage(e) }, { status });
+    return NextResponse.json({ error: friendlyMessage(e), code, which: which ?? null }, { status });
   }
 }

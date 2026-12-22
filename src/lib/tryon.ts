@@ -79,6 +79,17 @@ export const setPasscode = (code: string) => {
   }
 };
 
+/** A clear message that says which photo Clothsy couldn't use, and what to change. */
+function explain(data: { code?: string; which?: string | null }, garment: Garment) {
+  const rejected = data.code === "PERSON_PHOTO_REJECTED" || data.code === "GARMENT_REJECTED" || data.code === "IMAGE_REJECTED";
+  if (!rejected) return "";
+  if (data.which === "person")
+    return "Clothsy couldn't use your photo. Use a clear, well-lit photo of just you, facing the camera, with no one else in it.";
+  if (data.which === "garment" || data.code === "GARMENT_REJECTED")
+    return `Clothsy couldn't use the photo of "${garment.title}". Use a photo of just this one piece, laid flat or on a hanger, on a plain background.`;
+  return `Clothsy couldn't use one of the photos. Check that "${garment.title}" is the only item in its photo, and that your photo shows just you, clearly.`;
+}
+
 async function callApi(person: string, garment: Garment): Promise<{ image: string; demo: boolean }> {
   const [p, g] = await Promise.all([toJpeg(person), toJpeg(garment.image, 1280, 1_700_000)]);
   let res: Response;
@@ -94,7 +105,7 @@ async function callApi(person: string, garment: Garment): Promise<{ image: strin
   const data = await res.json().catch(() => ({}));
   if (res.status === 401 && data.code === "LOCKED") throw new LockedError(data.error);
   if (res.status === 413) throw new Error("That photo is too large to send. Try a smaller one.");
-  if (!res.ok) throw new Error(data.error || "Try-on failed. Please try again.");
+  if (!res.ok) throw new Error(explain(data, garment) || data.error || "Try-on failed. Please try again.");
   return data;
 }
 
