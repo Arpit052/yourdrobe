@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { CircleAlert, CircleCheck, ImagePlus, Pencil, Plus, Sparkles, Trash2, X } from "lucide-react";
-import { CATEGORIES, COLORS, COLOR_HEX, KINDS, OCCASIONS, guessKind, kindCategory, type Category, type Color, type Garment, type Occasion, FITS } from "@/lib/types";
+import { CATEGORIES, COLORS, COLOR_HEX, KINDS, OCCASIONS, guessKind, kindCategory, type Category, type Color, type Garment, type Occasion, FITS, WEARS } from "@/lib/types";
 import { detectColor } from "@/lib/color";
 import { compressImage } from "@/lib/image";
 import { uid } from "@/lib/store";
@@ -174,6 +174,7 @@ function GarmentForm({ onSave, onCancel, initial }: { onSave: (g: Garment) => vo
   const [kind, setKind] = useState<string>(initial?.kind ?? (initial ? "" : "T-shirt"));
   const [kindTouched, setKindTouched] = useState(!!initial?.kind);
   const [fit, setFit] = useState<string>(initial?.fit ?? "Regular");
+  const [wear, setWear] = useState<string>(initial?.wear ?? "As in the photo");
   const [color, setColor] = useState<Color>(initial?.color ?? "black");
   const [autoColor, setAutoColor] = useState(false);
   const [occasions, setOccasions] = useState<Occasion[]>(initial?.occasions ?? ["casual"]);
@@ -333,6 +334,25 @@ function GarmentForm({ onSave, onCancel, initial }: { onSave: (g: Garment) => vo
           </div>
           <p className="mt-1.5 text-xs text-muted">Tells the try-on how loose or tight it should sit on you.</p>
         </div>
+        {WEARS[category].length > 0 && (
+          <div>
+            <span className="label">How to wear it</span>
+            <div className="flex flex-wrap gap-1.5">
+              {WEARS[category].map((w) => (
+                <button
+                  key={w.label}
+                  type="button"
+                  onClick={() => setWear(w.label)}
+                  className={`rounded-full border px-3 py-1 text-xs transition ${wear === w.label ? "border-glow bg-glow/15 text-ink" : "border-line text-ink/75 hover:border-ink/50"}`}
+                  aria-pressed={wear === w.label}
+                >
+                  {w.label}
+                </button>
+              ))}
+            </div>
+            <p className="mt-1.5 text-xs text-muted">If the photo shows it worn an unusual way, like off one shoulder, pick how you want it on you.</p>
+          </div>
+        )}
         <div>
           <span className="label">
             Main colour: <span className="text-ink capitalize">{color}</span>
@@ -380,6 +400,7 @@ function GarmentForm({ onSave, onCancel, initial }: { onSave: (g: Garment) => vo
                 category,
                 kind: kind || undefined,
                 fit: fit && fit !== "Regular" && FITS[category].includes(fit) ? fit : undefined,
+                wear: WEARS[category].some((w) => w.label === wear && w.words) ? wear : undefined,
                 color,
                 occasions,
                 image: image!,

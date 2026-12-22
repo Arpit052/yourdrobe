@@ -65,6 +65,8 @@ export interface Garment {
   kind?: string;
   /** How it fits, e.g. "Oversized". Sent in the title so the try-on drapes it right. */
   fit?: string;
+  /** How it's worn, e.g. "Both shoulders" or "Tucked in". Unset means as in the photo. */
+  wear?: string;
   color: Color;
   occasions: Occasion[];
   image: string; // compressed data URL
@@ -136,4 +138,21 @@ export const FITS: Record<Category, string[]> = {
   bottom: ["Regular", "Slim", "Skinny", "Straight", "Relaxed", "Wide-leg", "Baggy"],
   dress: ["Regular", "Fitted", "Flowy", "A-line", "Bodycon"],
   layer: ["Regular", "Oversized", "Slim", "Cropped", "Longline"],
+};
+
+/** Ways a piece can be worn, and the words the try-on gets for each. "As in the photo" adds nothing. */
+export const WEARS: Record<Category, { label: string; words: string }[]> = {
+  top: [
+    { label: "As in the photo", words: "" },
+    { label: "Both shoulders", words: "worn normally with a regular neckline covering both shoulders" },
+    { label: "Off one shoulder", words: "worn off one shoulder" },
+    { label: "Tucked in", words: "tucked in" },
+  ],
+  bottom: [],
+  dress: [],
+  layer: [
+    { label: "As in the photo", words: "" },
+    { label: "Open", words: "worn open" },
+    { label: "Buttoned up", words: "buttoned up" },
+  ],
 };

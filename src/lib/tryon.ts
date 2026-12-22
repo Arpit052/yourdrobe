@@ -1,5 +1,5 @@
 "use client";
-import { guessKind, type Garment } from "./types";
+import { WEARS, guessKind, type Garment } from "./types";
 import { getCached, setCached } from "./store";
 import { fingerprint } from "./image";
 import { layerOrder } from "./suggest";
@@ -38,6 +38,9 @@ export function garmentTitle(g: Garment) {
   if (g.fit && !low().includes(g.fit.toLowerCase())) t = `${g.fit.toLowerCase()} ${t[0].toLowerCase()}${t.slice(1)}`;
   // Add the colour if the name doesn't say it.
   if (g.color !== "multi" && !low().includes(g.color)) t = `${g.color} ${t[0].toLowerCase()}${t.slice(1)}`;
+  // How it's worn goes last ("…, worn off one shoulder"), when it isn't simply as in the photo.
+  const wear = g.wear && WEARS[g.category].find((w) => w.label === g.wear)?.words;
+  if (wear) t = `${t}, ${wear}`;
   return t[0].toUpperCase() + t.slice(1);
 }
 
