@@ -152,8 +152,18 @@ export const WEARS: Record<Category, { label: string; words: string }[]> = {
     { label: "Off one shoulder", words: "worn off one shoulder" },
     { label: "Tucked in", words: "tucked in" },
   ],
-  bottom: [],
-  dress: [],
+  // Length is what goes wrong most with trousers and jeans, so say how long they should be.
+  bottom: [
+    { label: "As in the photo", words: "" },
+    { label: "Full length", words: "full length, reaching down to the shoes" },
+    { label: "Ankle length", words: "ankle length" },
+    { label: "Rolled up", words: "with the hems rolled up at the ankle" },
+  ],
+  dress: [
+    { label: "As in the photo", words: "" },
+    { label: "Both shoulders", words: "worn normally covering both shoulders" },
+    { label: "Off one shoulder", words: "worn off one shoulder" },
+  ],
   layer: [
     { label: "As in the photo", words: "" },
     { label: "Open", words: "worn open" },
