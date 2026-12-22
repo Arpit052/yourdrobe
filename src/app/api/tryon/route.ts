@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import sharp from "sharp";
 import { ClothsyError, friendlyMessage } from "clothsy-ai";
-import { client, decodeDataUrl, unlocked } from "@/lib/server/clothsy";
+import { client, decodeDataUrl, signUrl, unlocked, verifyUrl } from "@/lib/server/clothsy";
 
 // A try-on can take up to about a minute; give the function room.
 export const maxDuration = 120;
@@ -9,7 +9,7 @@ export const maxDuration = 120;
 /** Results come back as large PNG or WebP files; a high-quality JPEG keeps responses small and fast. */
 async function toJpeg(buf: Buffer) {
   try {
-    return { type: "image/jpeg", data: await sharp(buf).rotate().resize({ width: 1600, height: 1600, fit: "inside", withoutEnlargement: true }).jpeg({ quality: 90 }).toBuffer() };
+    return { type: "image/jpeg", data: await sharp(buf).rotate().resize({ width: 1600, height: 1600, fit: "inside", withoutEnlargement: true }).jpeg({ quality: 94, chromaSubsampling: "4:4:4" }).toBuffer() };
   } catch {
     return null;
   }
@@ -19,6 +19,8 @@ type Body = {
   person?: string; // data URL (JPEG/PNG)
   garment?: string; // data URL (JPEG/PNG)
   personId?: string; // an id from an earlier upload, used instead of the photo
+  personUrl?: string; // the previous layer's result, signed by us
+  personSig?: string;
   garmentId?: string;
   title?: string;
   consent?: boolean;
@@ -33,7 +35,12 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Invalid request." }, { status: 400 });
   }
 
-  if (!(body.person || body.personId) || !(body.garment || body.garmentId)) {
+  const personUrl = body.personUrl && body.personSig && verifyUrl(body.personUrl, body.personSig) ? body.personUrl : undefined;
+  // A link we can't vouch for: ask the app to send the photo itself instead.
+  if (body.personUrl && !personUrl && !body.person && !body.personId) {
+    return NextResponse.json({ error: "Please send the photo again.", code: "INVALID_REQUEST" }, { status: 400 });
+  }
+  if (!(body.person || body.personId || personUrl) || !(body.garment || body.garmentId)) {
     return NextResponse.json({ error: "A photo of you and a garment are both needed." }, { status: 400 });
   }
   if (body.consent !== true) {
@@ -66,11 +73,14 @@ export async function POST(req: Request) {
         throw Object.assign(e as object, { which });
       }
     };
-    const [personId, garmentId] = await Promise.all([upload(person, body.personId, "person"), upload(garment, body.garmentId, "garment")]);
+    const [personId, garmentId] = await Promise.all([
+      personUrl ? Promise.resolve("") : upload(person, body.personId, "person"),
+      upload(garment, body.garmentId, "garment"),
+    ]);
     const uploaded = Date.now();
 
     const result = await clothsy.tryons.run({
-      person: { imageId: personId },
+      person: personUrl ? { url: personUrl } : { imageId: personId },
       garment: { imageId: garmentId },
       title: body.title?.slice(0, 120) || undefined,
       consent: true,
@@ -90,8 +100,10 @@ export async function POST(req: Request) {
       image: `data:${type};base64,${b64}`,
       ms: Date.now() - started,
       timing: { upload: uploaded - started, clothsy: generated - uploaded, finish: Date.now() - generated },
-      personId,
+      personId: personId || undefined,
       garmentId,
+      resultUrl: result.resultUrl,
+      resultSig: signUrl(result.resultUrl),
     });
   } catch (e) {
     const status = e instanceof ClothsyError && e.status ? e.status : 500;

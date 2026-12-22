@@ -1,4 +1,4 @@
-import { timingSafeEqual } from "node:crypto";
+import { createHmac, timingSafeEqual } from "node:crypto";
 import { Clothsy } from "clothsy-ai";
 
 /** When APP_PASSCODE is set, only people with the code can use the try-on service. */
@@ -20,4 +20,15 @@ export function decodeDataUrl(dataUrl: string) {
   const bytes = Uint8Array.from(Buffer.from(match[2], "base64"));
   if (bytes.byteLength > MAX_BYTES) throw new Error("Each image must be under 4 MB.");
   return { contentType: match[1] as "image/jpeg" | "image/png", bytes };
+}
+
+/** Sign a Clothsy result link so the browser can hand it back for the next layer, and nothing else. */
+export function signUrl(url: string) {
+  return createHmac("sha256", process.env.CLOTHSY_API_KEY || "dev").update(url).digest("hex").slice(0, 32);
+}
+export function verifyUrl(url: string, sig: string) {
+  const want = Buffer.from(signUrl(url));
+  const got = Buffer.from(sig || "");
+  const safe = url.startsWith("https://") || (Boolean(process.env.CLOTHSY_BASE_URL) && url.startsWith("http://127.0.0.1"));
+  return safe && want.length === got.length && timingSafeEqual(want, got);
 }

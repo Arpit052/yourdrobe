@@ -63,6 +63,8 @@ export interface Garment {
   category: Category;
   /** Specific type, e.g. "Jeans" or "Kurta". Older items may not have one. */
   kind?: string;
+  /** How it fits, e.g. "Oversized". Sent in the title so the try-on drapes it right. */
+  fit?: string;
   color: Color;
   occasions: Occasion[];
   image: string; // compressed data URL
@@ -121,3 +123,11 @@ export interface Person {
 
 export const MAX_PHOTOS = 3;
 export const HUES = [24, 340, 265, 200, 150];
+
+/** Fits that change how a garment should drape on the body. */
+export const FITS: Record<Category, string[]> = {
+  top: ["Regular", "Oversized", "Slim", "Relaxed", "Cropped", "Longline"],
+  bottom: ["Regular", "Slim", "Skinny", "Straight", "Relaxed", "Wide-leg", "Baggy"],
+  dress: ["Regular", "Fitted", "Flowy", "A-line", "Bodycon"],
+  layer: ["Regular", "Oversized", "Slim", "Cropped", "Longline"],
+};

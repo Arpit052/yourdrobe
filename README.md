@@ -98,11 +98,11 @@ Each problem comes with a plain fix ("Step back so your knees are in the frame")
 
 **Garment photos are checked too:** resolution, a plain background, light, and that no person is wearing the garment in the photo.
 
-**The garment's title describes it properly.** Clothsy uses the title to improve the result, so yourdrobe sends a title that names the colour and the type of garment. "Zara striped" with the type Sweater and the colour Cream is sent as "Cream zara striped sweater". Words the name already contains are not repeated, so "Plain tee" is not sent as "plain tee t-shirt". There are nearly 40 garment types, from T-shirts and jeans to kurtas, sarees, lehengas and blazers.
+**The garment's title describes it properly.** Clothsy uses the title to improve the result, so yourdrobe sends a title that names the colour and the type of garment. "Zara striped" with the type Sweater and the colour Cream is sent as "Cream zara striped sweater". Words the name already contains are not repeated, so "Plain tee" is not sent as "plain tee t-shirt". There are nearly 40 garment types, from T-shirts and jeans to kurtas, sarees, lehengas and blazers. An optional fit (oversized, slim, wide-leg, cropped and so on) is added too, so a loose tee isn't drawn as a fitted one.
 
 **The original photos are always sent.** Cards in the app show a cleaned-up cut-out of each garment, but the try-on always uses the original garment photo, so nothing is lost by the display clean-up.
 
-**Images are prepared to the API's limits.** Every image is sent as a high-quality JPEG of up to 1600 pixels, under the 4 MB limit, and photos from phones are turned the right way up.
+**Images are prepared to the API's limits.** Every image, garments included, is sent as a high-quality JPEG of up to 1600 pixels, under the 4 MB limit, so prints and logos stay sharp. Results passed between layers are kept at high quality, so detail isn't lost from one layer to the next.
 
 ## Full outfits, layer by layer
 
@@ -112,7 +112,9 @@ When you press **Try again**, only the last layer is redone. The layers undernea
 
 ## Speed and credits
 
-- **Time on screen.** While Clothsy works, a band of light scans your photo, with a live timer, the garment being added ("Dressing Riya in Blue jeans") and a progress bar for each layer. The result shows exactly how long it took.
+- **Uploads happen before you press Try on.** As soon as a card is in focus, your photo and that card's clothes are uploaded to Clothsy in the background (uploads are free and last 24 hours). Pressing **Try on** then only waits for the try-on itself.
+- **Nothing is sent twice.** An uploaded photo is reused for 24 hours, and in a layered outfit each layer hands Clothsy the previous result's link instead of uploading it again.
+- **Time on screen.** While Clothsy works, a band of light scans your photo, with a live timer, the garment being added ("Dressing Riya in Blue jeans") and a progress bar for each layer. The result shows how long it took in total and how much of that was Clothsy itself ("Ready in 24.1s · Clothsy 22.8s").
 - **Instant replays.** Every step of every try-on is saved in your browser, keyed by a fingerprint of the exact photos used. Opening a look you have already tried is instant and costs nothing.
 - **Smaller responses.** Results are converted to JPEG on the server before they are sent to the browser, so they arrive faster.
 - **Credits on screen.** The header shows the credits left on the API account, and a credit is only used when a try-on succeeds. Failed try-ons are not charged.

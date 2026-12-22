@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { CircleAlert, CircleCheck, ImagePlus, Pencil, Plus, Sparkles, Trash2, X } from "lucide-react";
-import { CATEGORIES, COLORS, COLOR_HEX, KINDS, OCCASIONS, guessKind, kindCategory, type Category, type Color, type Garment, type Occasion } from "@/lib/types";
+import { CATEGORIES, COLORS, COLOR_HEX, KINDS, OCCASIONS, guessKind, kindCategory, type Category, type Color, type Garment, type Occasion, FITS } from "@/lib/types";
 import { detectColor } from "@/lib/color";
 import { compressImage } from "@/lib/image";
 import { uid } from "@/lib/store";
@@ -173,6 +173,7 @@ function GarmentForm({ onSave, onCancel, initial }: { onSave: (g: Garment) => vo
   const [category, setCategory] = useState<Category>(initial?.category ?? "top");
   const [kind, setKind] = useState<string>(initial?.kind ?? (initial ? "" : "T-shirt"));
   const [kindTouched, setKindTouched] = useState(!!initial?.kind);
+  const [fit, setFit] = useState<string>(initial?.fit ?? "Regular");
   const [color, setColor] = useState<Color>(initial?.color ?? "black");
   const [autoColor, setAutoColor] = useState(false);
   const [occasions, setOccasions] = useState<Occasion[]>(initial?.occasions ?? ["casual"]);
@@ -316,6 +317,23 @@ function GarmentForm({ onSave, onCancel, initial }: { onSave: (g: Garment) => vo
           </div>
         </div>
         <div>
+          <span className="label">Fit</span>
+          <div className="flex flex-wrap gap-1.5">
+            {FITS[category].map((f) => (
+              <button
+                key={f}
+                type="button"
+                onClick={() => setFit(f)}
+                className={`rounded-full border px-3 py-1 text-xs transition ${fit === f ? "border-glow bg-glow/15 text-ink" : "border-line text-ink/75 hover:border-ink/50"}`}
+                aria-pressed={fit === f}
+              >
+                {f}
+              </button>
+            ))}
+          </div>
+          <p className="mt-1.5 text-xs text-muted">Tells the try-on how loose or tight it should sit on you.</p>
+        </div>
+        <div>
           <span className="label">
             Main colour: <span className="text-ink capitalize">{color}</span>
             {autoColor && <span className="ml-2 rounded-full bg-moss-soft px-2 py-0.5 text-[10px] text-moss">detected from photo</span>}
@@ -361,6 +379,7 @@ function GarmentForm({ onSave, onCancel, initial }: { onSave: (g: Garment) => vo
                 title: title.trim(),
                 category,
                 kind: kind || undefined,
+                fit: fit && fit !== "Regular" && FITS[category].includes(fit) ? fit : undefined,
                 color,
                 occasions,
                 image: image!,

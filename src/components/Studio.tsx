@@ -4,7 +4,7 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { ChevronLeft, ChevronRight, Download, Eye, Leaf, LoaderCircle, Pencil, Plus, RefreshCw, RotateCcw, Sparkles } from "lucide-react";
 import { OCCASIONS, guessKind, type Category, type Garment, type Look, type Person, type PersonPhoto } from "@/lib/types";
 import { suggestOutfits } from "@/lib/suggest";
-import { LockedError, getPasscode, peekOutfit, setPasscode, tryOnOutfit, warmPhoto } from "@/lib/tryon";
+import { LockedError, getPasscode, peekOutfit, setPasscode, tryOnOutfit, warmGarment, warmPhoto } from "@/lib/tryon";
 import { pickPhoto } from "@/lib/pick";
 import { getDisplay, type Display } from "@/lib/cutout";
 import { uid } from "@/lib/store";
@@ -195,6 +195,12 @@ export default function Studio({
   useEffect(() => {
     if (warmSrc) warmPhoto(warmSrc);
   }, [warmSrc]);
+  // The same for the clothes on the card in focus, so only the try-on itself is left to wait for.
+  const warmKey = !demo && person.consent && current ? current.key : "";
+  useEffect(() => {
+    if (warmKey && current) current.garments.forEach(warmGarment);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [warmKey]);
 
   useEffect(() => {
     if (!running) return;
