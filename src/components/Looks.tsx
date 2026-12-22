@@ -49,7 +49,7 @@ export default function Looks({
               className="group relative mb-3 block w-full overflow-hidden rounded-3xl border border-line text-left sm:mb-4"
             >
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={l.image} alt={l.name} className="w-full transition duration-500 group-hover:scale-[1.03]" />
+              <img src={l.image} alt={l.name} loading="lazy" decoding="async" className="w-full transition duration-500 group-hover:scale-[1.03]" />
               <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent p-3 pt-10">
                 <span className="block truncate text-sm font-medium">{l.name}</span>
                 <span className="mt-1 flex -space-x-2">

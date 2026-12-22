@@ -38,32 +38,62 @@ const NAV: { id: Section; label: string; Icon: typeof Shirt }[] = [
   { id: "settings", label: "Settings", Icon: SettingsIcon },
 ];
 
+/**
+ * Blur a photo once, on a small canvas, so the backdrop costs nothing to draw afterwards.
+ * (A live CSS blur on a full-screen image is redone by the browser on every scroll frame.)
+ */
+function useBlurred(photo: string | null) {
+  const [out, setOut] = useState<{ key: string; src: string } | null>(null);
+  useEffect(() => {
+    if (!photo) return;
+    let gone = false;
+    const img = new Image();
+    img.onload = () => {
+      const W = 160, H = Math.round((160 * img.height) / img.width) || 200;
+      const c = document.createElement("canvas");
+      c.width = W;
+      c.height = H;
+      const ctx = c.getContext("2d")!;
+      ctx.filter = "blur(9px) saturate(1.3)";
+      ctx.drawImage(img, -W * 0.12, -H * 0.12, W * 1.24, H * 1.24);
+      if (!gone) setOut({ key: photo.slice(-64), src: c.toDataURL("image/jpeg", 0.85) });
+    };
+    img.src = photo;
+    return () => {
+      gone = true;
+    };
+  }, [photo]);
+  return photo && out?.key === photo.slice(-64) ? out.src : null;
+}
+
+/** Soft glow drawn as a gradient (no blur filter), so it stays cheap even while moving. */
+const glow = (color: string) => `radial-gradient(closest-side, ${color}, transparent)`;
+
 /** A blurred copy of the active person's photo becomes the room around the glass. */
-function Backdrop({ photo }: { photo: string | null }) {
+function Backdrop({ photo, still }: { photo: string | null; still: boolean }) {
   const reduce = useReducedMotion();
+  const blurred = useBlurred(photo);
+  // Glows drift on the welcome screens; inside the app they stay put, so scrolling never has to redraw the glass.
+  const drift = !reduce && !still;
   return (
-    <div className="pointer-events-none fixed inset-0 z-0 overflow-hidden bg-[radial-gradient(120%_90%_at_20%_10%,#4a3d45_0%,#2a2230_45%,#16131a_100%)]" aria-hidden>
+    <div className="pointer-events-none fixed inset-0 z-0 overflow-hidden bg-[radial-gradient(120%_90%_at_20%_10%,#4a3d45_0%,#2a2230_45%,#16131a_100%)] [contain:strict]" aria-hidden>
       <AnimatePresence>
-        {photo && (
+        {blurred && (
           <motion.img
-            key={photo.length}
-            src={photo}
+            key={blurred.length}
+            src={blurred}
             alt=""
             initial={{ opacity: 0 }}
             animate={{ opacity: 0.62 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 1.2 }}
-            className="absolute inset-0 h-full w-full scale-125 object-cover blur-[70px] saturate-[1.3]"
+            className="absolute inset-0 h-full w-full object-cover"
           />
         )}
       </AnimatePresence>
-      {!reduce && (
-        <>
-          <motion.div className="absolute -top-40 -left-32 h-[44rem] w-[44rem] rounded-full bg-[#ffb88a]/30 blur-[130px]" animate={{ x: [0, 80, 0], y: [0, 60, 0] }} transition={{ duration: 22, repeat: Infinity, ease: "easeInOut" }} />
-          <motion.div className="absolute -right-32 -bottom-40 h-[40rem] w-[40rem] rounded-full bg-[#a993ff]/28 blur-[130px]" animate={{ x: [0, -70, 0], y: [0, -50, 0] }} transition={{ duration: 26, repeat: Infinity, ease: "easeInOut" }} />
-          <motion.div className="absolute top-1/3 left-1/2 h-[30rem] w-[30rem] -translate-x-1/2 rounded-full bg-[#7fd6c0]/12 blur-[140px]" animate={{ scale: [1, 1.25, 1], opacity: [0.6, 1, 0.6] }} transition={{ duration: 18, repeat: Infinity, ease: "easeInOut" }} />
-        </>
-      )}
+      <motion.div className="absolute -top-72 -left-64 h-[60rem] w-[60rem] will-change-transform" style={{ background: glow("rgb(255 184 138 / 0.3)") }} animate={drift ? { x: [0, 80, 0], y: [0, 60, 0] } : { x: 0, y: 0 }} transition={drift ? { duration: 22, repeat: Infinity, ease: "easeInOut" } : { duration: 1.5 }} />
+      <motion.div className="absolute -right-64 -bottom-72 h-[56rem] w-[56rem] will-change-transform" style={{ background: glow("rgb(169 147 255 / 0.28)") }} animate={drift ? { x: [0, -70, 0], y: [0, -50, 0] } : { x: 0, y: 0 }} transition={drift ? { duration: 26, repeat: Infinity, ease: "easeInOut" } : { duration: 1.5 }} />
+      <motion.div className="absolute top-1/4 left-1/2 h-[46rem] w-[46rem] -translate-x-1/2 will-change-transform" style={{ background: glow("rgb(127 214 192 / 0.12)") }} animate={drift ? { scale: [1, 1.25, 1], opacity: [0.6, 1, 0.6] } : { scale: 1, opacity: 0.8 }} transition={drift ? { duration: 18, repeat: Infinity, ease: "easeInOut" } : { duration: 1.5 }} />
       <div className="absolute inset-0 bg-[#16131a]/25" />
       <div className="absolute inset-0 bg-[radial-gradient(85%_65%_at_50%_45%,transparent,rgba(10,8,12,0.55))]" />
     </div>
@@ -189,7 +219,7 @@ export default function Home() {
   return (
     <MotionConfig reducedMotion={settings.reduceMotion ? "always" : "user"}>
     <div className={`relative flex h-dvh flex-col overflow-hidden ${settings.reduceMotion ? "calm" : ""}`}>
-      <Backdrop photo={backdrop} />
+      <Backdrop photo={backdrop} still={stage === "app"} />
 
       <AnimatePresence mode="wait">
         {ready && stage === "landing" && <Landing
@@ -306,8 +336,8 @@ export default function Home() {
                     goTo={setSection}
                   />
                 ) : (
-                  <div className="liquid relative mx-auto min-h-0 w-full max-w-6xl flex-1 overflow-hidden rounded-[32px] sm:rounded-[40px]">
-                  <div className="no-scrollbar h-full overflow-y-auto p-5 sm:p-8">
+                  <div className="liquid pane relative mx-auto min-h-0 w-full max-w-6xl flex-1 overflow-hidden rounded-[32px] sm:rounded-[40px]">
+                  <div className="no-scrollbar h-full transform-gpu overflow-y-auto overscroll-contain p-5 [will-change:scroll-position] sm:p-8">
                     {section === "closet" && (
                       <Closet
                         closet={closet}

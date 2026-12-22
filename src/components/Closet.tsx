@@ -130,11 +130,11 @@ export default function Closet({
                 initial={{ opacity: 0, scale: 0.96 }}
                 animate={{ opacity: 1, scale: 1 }}
                 exit={{ opacity: 0, scale: 0.9 }}
-                className="overflow-hidden rounded-3xl border border-line bg-card"
+                className="overflow-hidden rounded-3xl border border-line bg-card [contain:layout_paint]"
               >
                 <button onClick={() => { setAdding(false); setEditing(g); }} className="group block aspect-square w-full bg-white" aria-label={`Edit ${g.title}`}>
                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={g.image} alt={g.title} className="h-full w-full object-contain p-3 transition duration-300 group-hover:scale-[1.04]" />
+                  <img src={g.image} alt={g.title} loading="lazy" decoding="async" className="h-full w-full object-contain p-3 transition duration-300 group-hover:scale-[1.04]" />
                 </button>
                 <div className="p-3">
                   <p className="truncate text-sm font-medium">{g.title}</p>

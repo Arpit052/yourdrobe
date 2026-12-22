@@ -162,3 +162,22 @@ body {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Scrolling: let the browser scroll on its own thread, and keep touch scrolling momentum. */
+.no-scrollbar {
+  -webkit-overflow-scrolling: touch;
+}
+
+/*
+  Big panels that hold scrolling content. The room behind them is already blurred (and still),
+  so a live backdrop blur adds nothing visible but costs a full-screen redraw on every scroll frame.
+  Same look, painted once.
+*/
+.liquid.pane {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  background:
+    radial-gradient(130% 70% at 12% -10%, rgb(255 255 255 / 0.2), transparent 55%),
+    radial-gradient(90% 60% at 100% 110%, rgb(255 255 255 / 0.07), transparent 60%),
+    linear-gradient(160deg, rgb(255 255 255 / 0.13), rgb(255 255 255 / 0.05));
+}
