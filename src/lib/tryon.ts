@@ -1,0 +1,153 @@
+"use client";
+import { guessKind, type Garment } from "./types";
+import { getCached, setCached } from "./store";
+import { fingerprint } from "./image";
+import { layerOrder } from "./suggest";
+
+export type TryOnResult = { image: string; demo: boolean; creditsUsed: number };
+
+/** Clothsy gets better results from a descriptive title, so make sure the colour is in it. */
+// Words that already name a type, so "Plain tee" isn't sent as "plain tee t-shirt".
+const SAME: Record<string, string[]> = {
+  "t-shirt": ["tee", "tshirt", "t shirt"],
+  jeans: ["denim"],
+  trousers: ["pants", "pant"],
+  sweatshirt: ["pullover"],
+  "denim jacket": ["denim jacket", "jean jacket"],
+};
+
+export function garmentTitle(g: Garment) {
+  let t = g.title.trim();
+  const low = () => t.toLowerCase();
+  // Add the type if the name doesn't say it ("baggy" → "baggy jeans").
+  // If the name already names a type ("Sweater"), trust the name over the picked type.
+  const kind = guessKind(t) ? undefined : g.kind?.toLowerCase();
+  const named = kind && (low().includes(kind) || (SAME[kind] ?? []).some((w) => low().includes(w)) || kind.split(/[\s-]/).every((w) => low().includes(w)));
+  if (kind && !named) t = `${t} ${kind}`;
+  // Add the colour if the name doesn't say it.
+  if (g.color !== "multi" && !low().includes(g.color)) t = `${g.color} ${t[0].toLowerCase()}${t.slice(1)}`;
+  return t[0].toUpperCase() + t.slice(1);
+}
+
+/**
+ * The API takes JPEG or PNG under 4 MB, and a hosted server accepts about 4.5 MB per request in total.
+ * Results from an earlier step can come back as WebP or a large PNG, so every image is re-encoded as a
+ * high-quality JPEG (max 1600 px). If it is still too big, quality is lowered a little at a time,
+ * keeping the full resolution, until it fits its share of the request.
+ */
+async function toJpeg(dataUrl: string, max = 1600, budget = 2_400_000): Promise<string> {
+  const isJpeg = dataUrl.startsWith("data:image/jpeg");
+  const img = await new Promise<HTMLImageElement>((res, rej) => {
+    const el = new Image();
+    el.onload = () => res(el);
+    el.onerror = () => rej(new Error("Couldn't read an image for the try-on."));
+    el.src = dataUrl;
+  });
+  if (isJpeg && Math.max(img.width, img.height) <= max && dataUrl.length < budget) return dataUrl;
+  const s = Math.min(1, max / Math.max(img.width, img.height));
+  const c = document.createElement("canvas");
+  c.width = Math.round(img.width * s);
+  c.height = Math.round(img.height * s);
+  const ctx = c.getContext("2d")!;
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(0, 0, c.width, c.height);
+  ctx.drawImage(img, 0, 0, c.width, c.height);
+  let out = c.toDataURL("image/jpeg", 0.92);
+  for (const q of [0.88, 0.84, 0.8, 0.75, 0.7]) {
+    if (out.length < budget) break;
+    out = c.toDataURL("image/jpeg", q);
+  }
+  return out;
+}
+
+/** Thrown when the site has an access code and this browser doesn't have the right one. */
+export class LockedError extends Error {}
+
+const PASS_KEY = "yd:pass";
+export const getPasscode = () => {
+  try {
+    return localStorage.getItem(PASS_KEY) ?? "";
+  } catch {
+    return "";
+  }
+};
+export const setPasscode = (code: string) => {
+  try {
+    localStorage.setItem(PASS_KEY, code);
+  } catch {
+    /* private mode: the code is asked again next time */
+  }
+};
+
+async function callApi(person: string, garment: Garment): Promise<{ image: string; demo: boolean }> {
+  const [p, g] = await Promise.all([toJpeg(person), toJpeg(garment.image, 1280, 1_700_000)]);
+  let res: Response;
+  try {
+    res = await fetch("/api/tryon", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-yourdrobe-pass": getPasscode() },
+      body: JSON.stringify({ person: p, garment: g, title: garmentTitle(garment), consent: true }),
+    });
+  } catch {
+    throw new Error("Couldn't reach the server. Check that the app is still running and try again.");
+  }
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401 && data.code === "LOCKED") throw new LockedError(data.error);
+  if (res.status === 413) throw new Error("That photo is too large to send. Try a smaller one.");
+  if (!res.ok) throw new Error(data.error || "Try-on failed. Please try again.");
+  return data;
+}
+
+/** Cache keys for each step of a layered try-on: person → +bottom → +top → +jacket. */
+async function chainKeys(personPhoto: string, garments: Garment[]) {
+  const ordered = layerOrder(garments);
+  let key = await fingerprint(personPhoto.slice(-4096), String(personPhoto.length));
+  const keys: string[] = [];
+  for (const g of ordered) {
+    key = await fingerprint(key, g.id, g.image.slice(-2048), String(g.image.length));
+    keys.push(key);
+  }
+  return { ordered, keys };
+}
+
+/** The finished try-on for this outfit if it was made before, without spending a credit. */
+export async function peekOutfit(pid: string, personPhoto: string, garments: Garment[]): Promise<string | null> {
+  if (!garments.length) return null;
+  const { keys } = await chainKeys(personPhoto, garments);
+  return (await getCached(pid, keys[keys.length - 1])) ?? null;
+}
+
+/**
+ * Put a whole outfit on the person, one garment at a time (bottom → top → jacket).
+ * Each step feeds the previous result in as the new person photo, and every step is cached.
+ */
+export async function tryOnOutfit(
+  pid: string,
+  personPhoto: string,
+  garments: Garment[],
+  onStep?: (step: number, total: number, garment: Garment) => void,
+  opts: { fresh?: boolean } = {},
+): Promise<TryOnResult> {
+  const { ordered, keys } = await chainKeys(personPhoto, garments);
+  let current = personPhoto;
+  let demo = false;
+  let creditsUsed = 0;
+  for (let i = 0; i < ordered.length; i++) {
+    const g = ordered[i];
+    onStep?.(i + 1, ordered.length, g);
+    // "Try again" redoes the last layer; the layers under it are reused.
+    const cached = opts.fresh && i === ordered.length - 1 ? undefined : await getCached(pid, keys[i]);
+    if (cached) {
+      current = cached;
+      continue;
+    }
+    const out = await callApi(current, g);
+    demo = demo || out.demo;
+    if (!out.demo) {
+      creditsUsed++;
+      await setCached(pid, keys[i], out.image);
+    }
+    current = out.image;
+  }
+  return { image: current, demo, creditsUsed };
+}

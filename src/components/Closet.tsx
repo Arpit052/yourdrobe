@@ -1,0 +1,393 @@
+"use client";
+import { useEffect, useRef, useState } from "react";
+import { AnimatePresence, motion } from "motion/react";
+import { CircleAlert, CircleCheck, ImagePlus, Pencil, Plus, Sparkles, Trash2, X } from "lucide-react";
+import { CATEGORIES, COLORS, COLOR_HEX, KINDS, OCCASIONS, guessKind, kindCategory, type Category, type Color, type Garment, type Occasion } from "@/lib/types";
+import { detectColor } from "@/lib/color";
+import { compressImage } from "@/lib/image";
+import { uid } from "@/lib/store";
+import { makeSampleCloset } from "@/lib/samples";
+import { checkGarmentPhoto, type Check } from "@/lib/quality";
+
+const DAY = 86400000;
+
+export function wornLabel(g: Garment) {
+  if (!g.lastWorn) return "Not worn yet";
+  const d = Math.floor((Date.now() - g.lastWorn) / DAY);
+  return d === 0 ? "Worn today" : d === 1 ? "Worn yesterday" : `Worn ${d} days ago`;
+}
+
+export default function Closet({
+  closet,
+  setCloset,
+  editing,
+  setEditing,
+  onTryOn,
+}: {
+  closet: Garment[];
+  setCloset: (c: Garment[]) => void;
+  editing: Garment | null;
+  setEditing: (g: Garment | null) => void;
+  onTryOn: (g?: Garment) => void;
+}) {
+  const [adding, setAdding] = useState(false);
+  const [filter, setFilter] = useState<Category | "all">("all");
+  const shown = filter === "all" ? closet : closet.filter((g) => g.category === filter);
+  const formOpen = adding || !!editing;
+
+  return (
+    <div>
+      <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="font-display text-4xl leading-none sm:text-5xl">Closet</h1>
+          <p className="mt-2 text-sm text-muted">
+            {closet.length ? `${closet.length} ${closet.length === 1 ? "piece" : "pieces"}. Tap one to edit it.` : "Add the clothes you own to see them on you."}
+          </p>
+        </div>
+        <div className="flex gap-2">
+          {closet.length > 1 && (
+            <button className="btn-ghost" onClick={() => onTryOn()}>
+              <Sparkles size={15} /> Try them on
+            </button>
+          )}
+          <button className="btn" onClick={() => setAdding(true)}>
+            <Plus size={16} /> Add clothes
+          </button>
+        </div>
+      </div>
+
+      <AnimatePresence>
+        {formOpen && (
+          <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} transition={{ duration: 0.3, ease: [0.2, 0.8, 0.2, 1] }} className="overflow-hidden">
+            <GarmentForm
+              key={editing?.id ?? "new"}
+              initial={editing}
+              onCancel={() => {
+                setAdding(false);
+                setEditing(null);
+              }}
+              onSave={(g) => {
+                if (editing) setCloset(closet.map((x) => (x.id === editing.id ? g : x)));
+                else setCloset([g, ...closet]);
+                setAdding(false);
+                setEditing(null);
+              }}
+            />
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {closet.length > 0 && (
+        <div className="no-scrollbar mb-5 flex gap-2 overflow-x-auto">
+          <button className="chip shrink-0" data-on={filter === "all"} onClick={() => setFilter("all")}>All</button>
+          {CATEGORIES.filter((c) => closet.some((g) => g.category === c.id)).map((c) => (
+            <button key={c.id} className="chip shrink-0" data-on={filter === c.id} onClick={() => setFilter(c.id)}>
+              {c.label}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {closet.length === 0 && !formOpen ? (
+        <div className="rounded-[28px] border border-dashed border-line px-6 py-16 text-center">
+          <ImagePlus className="mx-auto mb-3 text-muted" size={28} />
+          <p className="font-display text-3xl">Nothing here yet</p>
+          <p className="mx-auto mt-2 max-w-sm text-sm text-muted">
+            Lay a piece flat on a bed or floor, take a photo from above, and add it. Or start with a sample closet to look around.
+          </p>
+          <div className="mt-5 flex justify-center gap-2">
+            <button className="btn" onClick={() => setAdding(true)}>
+              <Plus size={16} /> Add clothes
+            </button>
+            <button className="btn-ghost" onClick={async () => setCloset(await makeSampleCloset())}>Use a sample closet</button>
+          </div>
+        </div>
+      ) : (
+        <motion.div layout className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4">
+          <AnimatePresence>
+            {shown.map((g) => (
+              <motion.article
+                layout
+                key={g.id}
+                initial={{ opacity: 0, scale: 0.96 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.9 }}
+                className="overflow-hidden rounded-3xl border border-line bg-card"
+              >
+                <button onClick={() => setEditing(g)} className="group block aspect-square w-full bg-white" aria-label={`Edit ${g.title}`}>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={g.image} alt={g.title} className="h-full w-full object-contain p-3 transition duration-300 group-hover:scale-[1.04]" />
+                </button>
+                <div className="p-3">
+                  <p className="truncate text-sm font-medium">{g.title}</p>
+                  <p className="truncate text-xs text-muted">{g.kind ? `${g.kind}, ` : ""}{wornLabel(g).toLowerCase()}</p>
+                  <button onClick={() => onTryOn(g)} className="btn mt-2.5 w-full py-2!">
+                    <Sparkles size={14} /> Try on me
+                  </button>
+                  <div className="mt-1.5 flex gap-1.5">
+                    <button onClick={() => setEditing(g)} className="flex flex-1 items-center justify-center gap-1 rounded-full border border-line py-1.5 text-xs transition hover:border-ink/60" aria-label={`Edit ${g.title}`}>
+                      <Pencil size={12} /> Edit
+                    </button>
+                    <button
+                      onClick={() => confirm(`Delete "${g.title}" from your closet?`) && setCloset(closet.filter((x) => x.id !== g.id))}
+                      className="flex flex-1 items-center justify-center gap-1 rounded-full border border-line py-1.5 text-xs text-clay transition hover:border-clay"
+                      aria-label={`Delete ${g.title}`}
+                    >
+                      <Trash2 size={12} /> Delete
+                    </button>
+                  </div>
+                </div>
+              </motion.article>
+            ))}
+          </AnimatePresence>
+        </motion.div>
+      )}
+    </div>
+  );
+}
+
+function GarmentForm({ onSave, onCancel, initial }: { onSave: (g: Garment) => void; onCancel: () => void; initial: Garment | null }) {
+  const input = useRef<HTMLInputElement>(null);
+  const [image, setImage] = useState<string | null>(initial?.image ?? null);
+  const [title, setTitle] = useState(initial?.title ?? "");
+  const [category, setCategory] = useState<Category>(initial?.category ?? "top");
+  const [kind, setKind] = useState<string>(initial?.kind ?? (initial ? "" : "T-shirt"));
+  const [kindTouched, setKindTouched] = useState(!!initial?.kind);
+  const [color, setColor] = useState<Color>(initial?.color ?? "black");
+  const [autoColor, setAutoColor] = useState(false);
+  const [occasions, setOccasions] = useState<Occasion[]>(initial?.occasions ?? ["casual"]);
+  const [error, setError] = useState("");
+  const [checks, setChecks] = useState<Check[] | null>(null);
+  const [dragging, setDragging] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    if (!image) return;
+    checkGarmentPhoto(image).then((c) => alive && setChecks(c)).catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [image]);
+
+  const toggle = (o: Occasion) => setOccasions((s) => (s.includes(o) ? s.filter((x) => x !== o) : [...s, o]));
+
+  async function onFile(f?: File | null) {
+    if (!f) return;
+    if (!/^image\//.test(f.type)) return setError("That isn't an image. Use a JPG or PNG photo.");
+    setError("");
+    setChecks(null);
+    try {
+      const src = await compressImage(f, 1280);
+      setImage(src);
+      // Suggest the main colour from the photo; the user can still change it.
+      detectColor(src)
+        .then((c) => {
+          if (c) {
+            setColor(c);
+            setAutoColor(true);
+          }
+        })
+        .catch(() => {});
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  const nameOk = title.trim().length >= 3;
+  const canSave = image && nameOk && occasions.length > 0;
+
+  return (
+    <div className="mb-8 grid gap-6 rounded-[28px] border border-line bg-white/5 p-4 sm:grid-cols-[240px_1fr] sm:p-5">
+      <div>
+        <button
+          onClick={() => input.current?.click()}
+          onDragOver={(e) => {
+            e.preventDefault();
+            setDragging(true);
+          }}
+          onDragLeave={() => setDragging(false)}
+          onDrop={(e) => {
+            e.preventDefault();
+            setDragging(false);
+            onFile(e.dataTransfer.files?.[0]);
+          }}
+          className={`flex aspect-square w-full items-center justify-center overflow-hidden rounded-2xl border border-dashed transition ${dragging ? "border-glow bg-white/10" : "border-line bg-white"} ${image ? "" : "bg-white/5!"}`}
+        >
+          {image ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={image} alt="Garment" className="h-full w-full object-contain p-2" />
+          ) : (
+            <span className="px-6 text-center text-sm text-muted">
+              <ImagePlus className="mx-auto mb-2" size={24} />
+              Drop a photo here or tap to choose. Best: the garment alone, laid flat on a plain surface.
+            </span>
+          )}
+        </button>
+        <input
+          ref={input}
+          type="file"
+          accept="image/jpeg,image/png,image/webp"
+          hidden
+          onChange={(e) => {
+            onFile(e.target.files?.[0]);
+            e.target.value = "";
+          }}
+        />
+        {image && <QualityList checks={checks} />}
+      </div>
+
+      <div className="space-y-4">
+        <div className="flex items-center justify-between">
+          <p className="font-display text-2xl">{initial ? "Edit piece" : "New piece"}</p>
+          <button onClick={onCancel} className="flex h-9 w-9 items-center justify-center rounded-full hover:bg-white/10" aria-label="Close">
+            <X size={16} />
+          </button>
+        </div>
+        <div>
+          <label className="label" htmlFor="g-title">Name</label>
+          <input id="g-title" className="field" placeholder="e.g. Tan corduroy jacket" value={title} maxLength={80} onChange={(e) => {
+              setTitle(e.target.value);
+              // Typing "sweater" or "jeans" picks the matching type, until you choose one yourself.
+              const k = !kindTouched && guessKind(e.target.value);
+              if (k) {
+                setKind(k);
+                setCategory(kindCategory(k));
+              }
+            }} />
+          <p className={`mt-1.5 text-xs ${title && !nameOk ? "text-clay" : "text-muted"}`}>
+            Colour, fabric and type make the try-on more accurate, like &ldquo;White linen shirt&rdquo;.
+          </p>
+        </div>
+        <div>
+          <span className="label">Type</span>
+          <div className="mb-2 flex flex-wrap gap-1.5" role="tablist" aria-label="Category">
+            {CATEGORIES.map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                role="tab"
+                aria-selected={category === c.id}
+                onClick={() => {
+                  setCategory(c.id);
+                  setKindTouched(true);
+                  if (!KINDS[c.id].includes(kind)) setKind(KINDS[c.id][0]);
+                }}
+                className={`rounded-full px-3.5 py-1.5 text-sm transition ${category === c.id ? "bg-ink text-night" : "bg-white/8 text-ink/80 hover:bg-white/15"}`}
+              >
+                {c.label}
+              </button>
+            ))}
+          </div>
+          <div className="flex flex-wrap gap-1.5 rounded-2xl bg-white/5 p-2">
+            {KINDS[category].map((k) => (
+              <button
+                key={k}
+                type="button"
+                onClick={() => {
+                  setKind(k);
+                  setKindTouched(true);
+                }}
+                className={`rounded-full border px-3 py-1 text-xs transition ${kind === k ? "border-glow bg-glow/15 text-ink" : "border-line text-ink/75 hover:border-ink/50"}`}
+                aria-pressed={kind === k}
+              >
+                {k}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div>
+          <span className="label">
+            Main colour: <span className="text-ink capitalize">{color}</span>
+            {autoColor && <span className="ml-2 rounded-full bg-moss-soft px-2 py-0.5 text-[10px] text-moss">detected from photo</span>}
+          </span>
+          <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Main colour">
+            {COLORS.map((c) => (
+              <button
+                key={c}
+                type="button"
+                role="radio"
+                aria-checked={color === c}
+                aria-label={c}
+                title={c}
+                onClick={() => {
+                  setColor(c);
+                  setAutoColor(false);
+                }}
+                className={`h-7 w-7 rounded-full ring-1 ring-white/20 transition ${color === c ? "scale-110 ring-2 ring-ink ring-offset-2 ring-offset-[#2a2430]" : "hover:scale-110"}`}
+                style={{ background: COLOR_HEX[c] }}
+              />
+            ))}
+          </div>
+        </div>
+        <div>
+          <span className="label">Good for</span>
+          <div className="flex flex-wrap gap-2">
+            {OCCASIONS.map((o) => (
+              <button key={o.id} type="button" className="chip" data-on={occasions.includes(o.id)} onClick={() => toggle(o.id)}>
+                {o.label}
+              </button>
+            ))}
+          </div>
+        </div>
+        {error && <p className="text-sm text-clay">{error}</p>}
+        <div className="flex gap-2 pt-1">
+          <button
+            className="btn"
+            disabled={!canSave}
+            onClick={() =>
+              onSave({
+                ...(initial ?? {}),
+                id: initial?.id ?? uid(),
+                title: title.trim(),
+                category,
+                kind: kind || undefined,
+                color,
+                occasions,
+                image: image!,
+                wearCount: initial?.wearCount ?? 0,
+                lastWorn: initial?.lastWorn ?? null,
+                addedAt: initial?.addedAt ?? Date.now(),
+              })
+            }
+          >
+            {initial ? "Save changes" : "Add to closet"}
+          </button>
+          <button className="btn-ghost" onClick={onCancel}>Cancel</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function QualityList({ checks }: { checks: Check[] | null }) {
+  if (!checks)
+    return (
+      <p className="mt-3 flex items-center gap-2 text-xs text-muted">
+        <span className="h-3 w-3 animate-spin rounded-full border-2 border-white/20 border-t-white" /> Checking the photo…
+      </p>
+    );
+  const issues = checks.filter((c) => c.ok === false);
+  const partial = checks.some((c) => c.ok === null);
+  return (
+    <div className="mt-3 rounded-2xl bg-white/5 p-3">
+      <p className={`mb-2 text-xs font-medium ${issues.length ? "text-clay" : partial ? "text-ink/80" : "text-moss"}`}>
+        {issues.length
+          ? `${issues.length} thing${issues.length > 1 ? "s" : ""} to fix for an accurate try-on`
+          : partial
+            ? "Looks good so far"
+            : "Great photo for try-on"}
+      </p>
+      <ul className="space-y-1.5">
+        {checks.map((c) => (
+          <li key={c.id} className="flex gap-2 text-xs">
+            {c.ok === false ? <CircleAlert size={14} className="mt-px shrink-0 text-clay" /> : <CircleCheck size={14} className={`mt-px shrink-0 ${c.ok ? "text-moss" : "text-muted"}`} />}
+            <span>
+              <span className={c.ok === false ? "text-ink" : "text-ink/80"}>{c.label}</span>
+              {c.ok === false && <span className="block text-muted">{c.tip}</span>}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
