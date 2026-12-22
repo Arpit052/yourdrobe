@@ -2,42 +2,52 @@
 import { useEffect, useRef, useState } from "react";
 import { motion, useAnimationFrame, useReducedMotion } from "motion/react";
 import { ArrowRight } from "lucide-react";
-import type { Garment } from "@/lib/types";
+import type { Garment, Look } from "@/lib/types";
 import { makeSampleCloset } from "@/lib/samples";
-import { getCutout } from "@/lib/cutout";
 
-/** One garment on the orbit; it floats free of its background when it can. */
-function OrbitItem({ g, setRef }: { g: Garment; setRef: (el: HTMLDivElement | null) => void }) {
-  const [src, setSrc] = useState<string | null>(null);
-  useEffect(() => {
-    let alive = true;
-    getCutout(`${g.id}:${g.image.length}`, g.image).then((s) => alive && setSrc(s));
-    return () => {
-      alive = false;
-    };
-  }, [g]);
+/** One garment on the orbit, on the same light plinth as the cards in the studio. */
+function OrbitCard({ g, setRef }: { g: Garment; setRef: (el: HTMLDivElement | null) => void }) {
   return (
-    <div ref={setRef} className="absolute top-1/2 left-1/2 h-[clamp(70px,13vh,140px)] w-[clamp(70px,13vh,140px)] will-change-transform">
+    <div
+      ref={setRef}
+      className="absolute top-1/2 left-1/2 grid h-[clamp(84px,14vh,132px)] w-[clamp(72px,12vh,112px)] place-items-center rounded-[22px] bg-[radial-gradient(120%_90%_at_50%_15%,#fbfaf7_0%,#efebe4_60%,#e3ddd3_100%)] opacity-0 shadow-[inset_0_1px_0_#fff,0_18px_40px_-18px_rgba(0,0,0,0.7)] will-change-transform"
+    >
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img
-        src={src ?? g.image}
-        alt=""
-        draggable={false}
-        className={`h-full w-full object-contain drop-shadow-[0_20px_30px_rgba(0,0,0,0.5)] ${src ? "" : "rounded-2xl bg-white p-2"}`}
-      />
+      <img src={g.image} alt="" draggable={false} className="h-[78%] w-[78%] object-contain mix-blend-multiply" />
     </div>
   );
 }
 
-export default function Landing({ closet, photo, onEnter }: { closet: Garment[]; photo: string | null; onEnter: () => void }) {
+const ease = (x: number) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
+const SPIN = 0.3; // radians per second
+
+/**
+ * Welcome screen. Your clothes circle around your photo; when the piece from your latest look
+ * comes round to the front, it flies into the photo and a band of light reveals you wearing it.
+ * A new visitor sees an outline with sample clothes.
+ */
+export default function Landing({ closet, photo, look, onEnter }: { closet: Garment[]; photo: string | null; look: Look | null; onEnter: () => void }) {
   const reduce = useReducedMotion();
   const [samples, setSamples] = useState<Garment[]>([]);
-  const pieces = (closet.length >= 4 ? closet : [...closet, ...samples]).slice(0, 8);
+
+  // The look to reveal: a real try-on with a photo to start from.
+  const before = look ? (look.before ?? photo) : null;
+  const reveal = look && before && photo ? look : null;
+  const star = reveal ? closet.find((g) => reveal.garmentIds.includes(g.id)) : undefined;
+
+  // Your own clothes when you have any (the look's piece first), otherwise sample ones.
+  const own = star ? [star, ...closet.filter((g) => g.id !== star.id)] : closet;
+  const pieces = (own.length ? own : samples).slice(0, 7);
+
   const refs = useRef<(HTMLDivElement | null)[]>([]);
   const ring = useRef<HTMLDivElement>(null);
+  const after = useRef<HTMLImageElement>(null);
+  const band = useRef<HTMLSpanElement>(null);
+  const label = useRef<HTMLDivElement>(null);
+  const start = useRef<number | null>(null);
 
   useEffect(() => {
-    if (closet.length < 4) makeSampleCloset().then(setSamples);
+    if (!closet.length) makeSampleCloset().then(setSamples);
   }, [closet.length]);
 
   useEffect(() => {
@@ -46,24 +56,53 @@ export default function Landing({ closet, photo, onEnter }: { closet: Garment[];
     return () => window.removeEventListener("keydown", onKey);
   }, [onEnter]);
 
-  // Garments circle slowly around you, nearer ones larger and sharper.
-  useAnimationFrame((t) => {
+  useAnimationFrame((now) => {
     const box = ring.current?.getBoundingClientRect();
     if (!box) return;
-    const R = Math.min(box.width * 0.42, 520);
+    start.current ??= now;
+    const t = reduce ? 0 : (now - start.current) / 1000;
+    const W = Math.min(box.width / 2 - 60, 520);
+    const H = Math.min(70, W * 0.16);
+    // Cards fade out while passing your photo, so nothing ever covers you.
+    const gap = box.height * 0.375 + 40;
     const n = refs.current.length || 1;
-    const base = reduce ? 0.4 : t / 9000;
+    const cycle = (Math.PI * 2) / SPIN;
+    const L = (t % cycle) / cycle; // 0 = the look's piece is at the front
+
+    // Before → after: hold, the piece flies in and the light reveals the look, hold, back again.
+    let p = 0;
+    if (reveal && !reduce) p = L < 0.06 ? 0 : L < 0.18 ? ease((L - 0.06) / 0.12) : L < 0.62 ? 1 : L < 0.74 ? 1 - ease((L - 0.62) / 0.12) : 0;
+    if (reveal && reduce) p = 1;
+    if (after.current) after.current.style.clipPath = `inset(0 0 ${100 - p * 100}% 0)`;
+    if (band.current) {
+      band.current.style.top = `calc(${p * 100}% - 3.5rem)`;
+      band.current.style.opacity = p > 0 && p < 1 ? "1" : "0";
+    }
+    if (label.current) label.current.style.opacity = p > 0.98 ? "1" : "0";
+
     refs.current.forEach((el, i) => {
       if (!el) return;
-      const a = base * Math.PI * 2 + (i / n) * Math.PI * 2;
-      const depth = (Math.sin(a) + 1) / 2; // 0 = far, 1 = near
-      const x = Math.cos(a) * R;
-      const y = Math.sin(a) * R * 0.14 + (reduce ? 0 : Math.sin(t / 1400 + i) * 6);
-      const s = 0.55 + depth * 0.55;
-      el.style.transform = `translate(-50%, -50%) translate(${x}px, ${y}px) scale(${s})`;
-      el.style.zIndex = String(depth > 0.5 ? 30 : 5);
-      el.style.opacity = String(0.35 + depth * 0.65);
-      el.style.filter = depth < 0.35 ? `blur(${(0.35 - depth) * 8}px)` : "none";
+      const a = t * SPIN + (i / n) * Math.PI * 2;
+      const x = Math.sin(a) * W;
+      const y = Math.cos(a) * H + (reduce ? 0 : Math.sin(t * 0.8 + i) * 4);
+      const front = (Math.cos(a) + 1) / 2;
+      const clear = Math.min(1, Math.max(0, (Math.abs(x) - gap) / 90));
+      let tx = x;
+      let ty = y;
+      let s = 0.66 + front * 0.36;
+      let op = (0.4 + front * 0.6) * clear;
+      // The look's piece flies into the photo as the reveal begins.
+      if (i === 0 && star && !reduce && L >= 0.03 && L < 0.16) {
+        const k = ease((L - 0.03) / 0.13);
+        tx = (1 - k) * W * 0.55;
+        ty = (1 - k) * 30;
+        s = 1 - k * 0.55;
+        op = 1 - k;
+      }
+      el.style.transform = `translate(-50%, -50%) translate(${tx}px, ${ty}px) scale(${s})`;
+      el.style.opacity = String(op);
+      el.style.zIndex = String(Math.cos(a) > 0 ? 30 : 5);
+      el.style.filter = front < 0.4 ? `blur(${(0.4 - front) * 6}px)` : "none";
     });
   });
 
@@ -73,10 +112,9 @@ export default function Landing({ closet, photo, onEnter }: { closet: Garment[];
       exit={reduce ? { opacity: 0 } : { opacity: 0, scale: 1.08, filter: "blur(10px)" }}
       transition={{ duration: 0.6, ease: [0.7, 0, 0.3, 1] }}
     >
-      {/* The orbit, with you at its centre */}
       <div ref={ring} className="relative h-[46vh] w-full max-w-6xl">
         {pieces.map((g, i) => (
-          <OrbitItem
+          <OrbitCard
             key={g.id}
             g={g}
             setRef={(el) => {
@@ -84,19 +122,35 @@ export default function Landing({ closet, photo, onEnter }: { closet: Garment[];
             }}
           />
         ))}
+
         <motion.div
           initial={reduce ? false : { opacity: 0, y: 30, scale: 0.92 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
           transition={{ duration: 1, ease: [0.2, 0.8, 0.2, 1] }}
           className="absolute top-1/2 left-1/2 z-20 h-full -translate-x-1/2 -translate-y-1/2"
         >
-          <div className="relative aspect-[3/4] h-full overflow-hidden rounded-[32px] ring-1 ring-white/25 shadow-[0_40px_100px_-30px_rgba(0,0,0,0.8)]">
+          {reveal && star && (
+            <div
+              ref={label}
+              className="absolute -top-11 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-full border border-white/15 bg-night/70 px-3.5 py-1.5 text-xs whitespace-nowrap opacity-0 backdrop-blur-md transition-opacity duration-500"
+            >
+              <span className="h-1.5 w-1.5 rounded-full bg-moss" />
+              Your look: {star.title}
+            </div>
+          )}
+          <div className="relative aspect-[3/4] h-full overflow-hidden rounded-t-[999px] rounded-b-[32px] ring-1 ring-white/25 shadow-[0_40px_100px_-30px_rgba(0,0,0,0.8),0_0_120px_rgba(255,200,170,0.15)]">
             {photo ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={photo} alt="" className="h-full w-full object-cover" />
+              <>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={reveal ? before! : photo} alt="" className="absolute inset-0 h-full w-full object-cover" />
+                {reveal && (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img ref={after} src={reveal.image} alt="" className="absolute inset-0 h-full w-full object-cover" style={{ clipPath: "inset(0 0 100% 0)" }} />
+                )}
+              </>
             ) : (
               <div className="glass flex h-full w-full items-center justify-center">
-                <svg viewBox="0 0 120 260" className="h-[78%] text-white/55" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden>
+                <svg viewBox="0 0 120 260" className="h-[70%] text-white/55" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden>
                   <ellipse cx="60" cy="26" rx="17" ry="21" />
                   <path
                     d="M43 52 Q60 60 77 52 L100 62 Q108 66 108 78 L112 150 M43 52 L20 62 Q12 66 12 78 L8 150 M32 66 L33 140 L36 250 M88 66 L87 140 L84 250 M33 140 Q60 146 87 140 M60 146 L60 250"
@@ -106,12 +160,16 @@ export default function Landing({ closet, photo, onEnter }: { closet: Garment[];
                 </svg>
               </div>
             )}
-            {!reduce && (
-              <motion.span
-                className="pointer-events-none absolute inset-x-0 h-28 bg-gradient-to-b from-transparent via-glow/40 to-transparent mix-blend-screen"
-                animate={{ top: ["-25%", "110%"] }}
-                transition={{ duration: 3.2, repeat: Infinity, repeatDelay: 1.6, ease: "easeInOut" }}
-              />
+            {reveal ? (
+              <span ref={band} className="pointer-events-none absolute inset-x-0 h-28 bg-gradient-to-b from-transparent via-glow/60 to-transparent opacity-0 mix-blend-screen" />
+            ) : (
+              !reduce && (
+                <motion.span
+                  className="pointer-events-none absolute inset-x-0 h-28 bg-gradient-to-b from-transparent via-glow/40 to-transparent mix-blend-screen"
+                  animate={{ top: ["-25%", "110%"] }}
+                  transition={{ duration: 3.2, repeat: Infinity, repeatDelay: 1.6, ease: "easeInOut" }}
+                />
+              )
             )}
           </div>
         </motion.div>
@@ -121,12 +179,10 @@ export default function Landing({ closet, photo, onEnter }: { closet: Garment[];
         initial={reduce ? false : { opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ delay: 0.35, duration: 0.8, ease: [0.2, 0.8, 0.2, 1] }}
-        className="relative z-40 mt-8 flex flex-col items-center text-center"
+        className="relative z-40 mt-10 flex flex-col items-center text-center"
       >
         <h1 className="font-display text-[clamp(3.5rem,9vw,7.5rem)] leading-[0.9] tracking-tight">yourdrobe</h1>
-        <p className="mt-4 max-w-lg text-[clamp(1rem,1.6vw,1.2rem)] leading-relaxed text-ink/75">
-          See your own clothes on you before you get dressed.
-        </p>
+        <p className="mt-4 max-w-lg text-[clamp(1rem,1.6vw,1.2rem)] leading-relaxed text-ink/75">See your own clothes on you before you get dressed.</p>
         <button onClick={onEnter} className="btn group mt-8 px-8 py-3.5 text-base">
           {photo ? "Open yourdrobe" : "Get started"}
           <ArrowRight size={18} className="transition group-hover:translate-x-1" />

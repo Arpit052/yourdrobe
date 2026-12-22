@@ -78,6 +78,8 @@ export interface Look {
   name: string;
   garmentIds: string[];
   image: string; // final try-on render (data URL)
+  /** The photo the try-on started from, for before-and-after views. */
+  before?: string;
   demo: boolean;
   createdAt: number;
 }

@@ -7,7 +7,9 @@ import {
   clearEverything,
   deleteProfileData,
   loadCloset,
+  loadLastProfile,
   loadLooks,
+  saveLastProfile,
   loadProfiles,
   migrateLegacy,
   saveCloset,
@@ -84,6 +86,7 @@ export default function Home() {
   const [editingGarment, setEditingGarment] = useState<Garment | null>(null);
   const [focus, setFocus] = useState<{ g: Garment | null; n: number }>({ g: null, n: 0 });
   const [settings, setSettingsState] = useState<Settings>(DEFAULT_SETTINGS);
+  const [welcome, setWelcome] = useState<{ person: Person; closet: Garment[]; look: Look | null } | null>(null);
   const [pickerManage, setPickerManage] = useState(false);
   const setSettings = (next: Settings) => {
     setSettingsState(next);
@@ -115,6 +118,13 @@ export default function Home() {
       setSettingsState(prefs);
       if (!prefs.showWelcome) setStage("picker");
       setPeople(list);
+      // The welcome screen shows whoever used the app last: their photo, their clothes, their latest look.
+      const lastId = await loadLastProfile();
+      const last = list.find((p) => p.id === lastId) ?? list[0];
+      if (last) {
+        const [c, l] = await Promise.all([loadCloset(last.id), loadLooks(last.id)]);
+        setWelcome({ person: last, closet: c, look: l.find((x) => !x.demo) ?? null });
+      }
       setReady(true);
       // Photos saved before checks existed get checked now, quietly.
       for (const p of list)
@@ -132,6 +142,7 @@ export default function Home() {
   }, [people, ready]);
 
   async function enterAs(p: Person, to?: Section) {
+    saveLastProfile(p.id);
     const [c, l] = await Promise.all([loadCloset(p.id), loadLooks(p.id)]);
     setClosetState(c);
     setLooksState(l);
@@ -173,7 +184,7 @@ export default function Home() {
   };
 
   const editorPerson = editor?.id ? people.find((p) => p.id === editor.id) ?? null : null;
-  const backdrop = stage === "app" ? bestPhoto(person) : bestPhoto(people[0]);
+  const backdrop = stage === "app" ? bestPhoto(person) : bestPhoto(people.find((p) => p.id === welcome?.person.id) ?? people[0]);
 
   return (
     <MotionConfig reducedMotion={settings.reduceMotion ? "always" : "user"}>
@@ -181,7 +192,13 @@ export default function Home() {
       <Backdrop photo={backdrop} />
 
       <AnimatePresence mode="wait">
-        {ready && stage === "landing" && <Landing key="landing" closet={closet} photo={bestPhoto(people[0])} onEnter={() => setStage("picker")} />}
+        {ready && stage === "landing" && <Landing
+            key="landing"
+            closet={welcome?.closet ?? []}
+            photo={welcome ? bestPhoto(people.find((p) => p.id === welcome.person.id) ?? welcome.person) : null}
+            look={welcome?.look ?? null}
+            onEnter={() => setStage("picker")}
+          />}
         {ready && stage === "picker" && !editor && (
           <ProfilePicker
             key="picker"

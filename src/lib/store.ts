@@ -14,6 +14,10 @@ const K = {
   legacyProfile: "yd:profile",
 };
 
+/** The profile used most recently in this browser, for the welcome screen. */
+export const loadLastProfile = async () => (await get("yd:last")) as string | undefined;
+export const saveLastProfile = (pid: string) => set("yd:last", pid);
+
 export const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
 
 export const loadProfiles = async () => ((await get(K.profiles)) as Person[] | undefined) ?? [];

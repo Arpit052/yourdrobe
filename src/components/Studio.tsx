@@ -535,7 +535,7 @@ export default function Studio({
                             <div className="absolute inset-x-3 bottom-3 flex items-center gap-1.5 rounded-2xl bg-night/70 p-2 backdrop-blur-md">
                               <button
                                 onClick={() => {
-                                  onSaveLook({ id: uid(), name: e.label, garmentIds: e.garments.map((g) => g.id), image: res, demo, createdAt: Date.now() });
+                                  onSaveLook({ id: uid(), name: e.label, garmentIds: e.garments.map((g) => g.id), image: res, before: pk?.photo.src, demo, createdAt: Date.now() });
                                   setSaved((s) => ({ ...s, [k]: true }));
                                   setToast("Saved to Looks");
                                 }}
