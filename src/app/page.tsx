@@ -137,6 +137,7 @@ export default function Home() {
     setLooksState(l);
     setActiveId(p.id);
     setFocus((f) => ({ g: null, n: f.n + 1 }));
+    setEditingGarment(null);
     setSection(to ?? (!p.photos.length || !p.consent ? "me" : c.length ? "studio" : "closet"));
     setStage("app");
   }
@@ -241,7 +242,10 @@ export default function Home() {
               return (
                 <button
                   key={id}
-                  onClick={() => setSection(id)}
+                  onClick={() => {
+                    setEditingGarment(null);
+                    setSection(id);
+                  }}
                   aria-current={on ? "page" : undefined}
                   className={`group relative flex h-12 w-14 flex-col items-center justify-center rounded-full transition-colors sm:w-12 ${on ? "text-night" : "text-ink/75 hover:text-ink"}`}
                   title={label}

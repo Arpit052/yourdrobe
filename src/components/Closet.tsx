@@ -33,7 +33,13 @@ export default function Closet({
   const [adding, setAdding] = useState(false);
   const [filter, setFilter] = useState<Category | "all">("all");
   const shown = filter === "all" ? closet : closet.filter((g) => g.category === filter);
-  const formOpen = adding || !!editing;
+  // Only edit a piece that's still in the closet (it may have been deleted meanwhile).
+  const editingLive = editing && closet.some((x) => x.id === editing.id) ? editing : null;
+  const formOpen = adding || !!editingLive;
+  const closeForm = () => {
+    setAdding(false);
+    setEditing(null);
+  };
 
   return (
     <div>
@@ -50,7 +56,14 @@ export default function Closet({
               <Sparkles size={15} /> Try them on
             </button>
           )}
-          <button className="btn" onClick={() => setAdding(true)}>
+          <button
+            className="btn"
+            onClick={() => {
+              // "Add clothes" always opens a fresh, empty form.
+              setEditing(null);
+              setAdding(true);
+            }}
+          >
             <Plus size={16} /> Add clothes
           </button>
         </div>
@@ -60,17 +73,13 @@ export default function Closet({
         {formOpen && (
           <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} transition={{ duration: 0.3, ease: [0.2, 0.8, 0.2, 1] }} className="overflow-hidden">
             <GarmentForm
-              key={editing?.id ?? "new"}
-              initial={editing}
-              onCancel={() => {
-                setAdding(false);
-                setEditing(null);
-              }}
+              key={editingLive?.id ?? "new"}
+              initial={editingLive}
+              onCancel={closeForm}
               onSave={(g) => {
-                if (editing) setCloset(closet.map((x) => (x.id === editing.id ? g : x)));
+                if (editingLive) setCloset(closet.map((x) => (x.id === editingLive.id ? g : x)));
                 else setCloset([g, ...closet]);
-                setAdding(false);
-                setEditing(null);
+                closeForm();
               }}
             />
           </motion.div>
@@ -96,7 +105,14 @@ export default function Closet({
             Lay a piece flat on a bed or floor, take a photo from above, and add it. Or start with a sample closet to look around.
           </p>
           <div className="mt-5 flex justify-center gap-2">
-            <button className="btn" onClick={() => setAdding(true)}>
+            <button
+            className="btn"
+            onClick={() => {
+              // "Add clothes" always opens a fresh, empty form.
+              setEditing(null);
+              setAdding(true);
+            }}
+          >
               <Plus size={16} /> Add clothes
             </button>
             <button className="btn-ghost" onClick={async () => setCloset(await makeSampleCloset())}>Use a sample closet</button>
@@ -114,7 +130,7 @@ export default function Closet({
                 exit={{ opacity: 0, scale: 0.9 }}
                 className="overflow-hidden rounded-3xl border border-line bg-card"
               >
-                <button onClick={() => setEditing(g)} className="group block aspect-square w-full bg-white" aria-label={`Edit ${g.title}`}>
+                <button onClick={() => { setAdding(false); setEditing(g); }} className="group block aspect-square w-full bg-white" aria-label={`Edit ${g.title}`}>
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src={g.image} alt={g.title} className="h-full w-full object-contain p-3 transition duration-300 group-hover:scale-[1.04]" />
                 </button>
@@ -125,11 +141,15 @@ export default function Closet({
                     <Sparkles size={14} /> Try on me
                   </button>
                   <div className="mt-1.5 flex gap-1.5">
-                    <button onClick={() => setEditing(g)} className="flex flex-1 items-center justify-center gap-1 rounded-full border border-line py-1.5 text-xs transition hover:border-ink/60" aria-label={`Edit ${g.title}`}>
+                    <button onClick={() => { setAdding(false); setEditing(g); }} className="flex flex-1 items-center justify-center gap-1 rounded-full border border-line py-1.5 text-xs transition hover:border-ink/60" aria-label={`Edit ${g.title}`}>
                       <Pencil size={12} /> Edit
                     </button>
                     <button
-                      onClick={() => confirm(`Delete "${g.title}" from your closet?`) && setCloset(closet.filter((x) => x.id !== g.id))}
+                      onClick={() => {
+                        if (!confirm(`Delete "${g.title}" from your closet?`)) return;
+                        setCloset(closet.filter((x) => x.id !== g.id));
+                        if (editing?.id === g.id) closeForm();
+                      }}
                       className="flex flex-1 items-center justify-center gap-1 rounded-full border border-line py-1.5 text-xs text-clay transition hover:border-clay"
                       aria-label={`Delete ${g.title}`}
                     >
