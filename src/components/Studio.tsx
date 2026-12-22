@@ -4,7 +4,7 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { ChevronLeft, ChevronRight, Download, Eye, Leaf, LoaderCircle, Pencil, Plus, RefreshCw, RotateCcw, Sparkles } from "lucide-react";
 import { OCCASIONS, guessKind, type Category, type Garment, type Look, type Person, type PersonPhoto } from "@/lib/types";
 import { suggestOutfits } from "@/lib/suggest";
-import { LockedError, getPasscode, peekOutfit, setPasscode, tryOnOutfit } from "@/lib/tryon";
+import { LockedError, getPasscode, peekOutfit, setPasscode, tryOnOutfit, warmPhoto } from "@/lib/tryon";
 import { pickPhoto } from "@/lib/pick";
 import { getDisplay, type Display } from "@/lib/cutout";
 import { uid } from "@/lib/store";
@@ -155,7 +155,7 @@ export default function Studio({
   const [running, setRunning] = useState<Running | null>(null);
   const [elapsed, setElapsed] = useState(0);
   const [error, setError] = useState("");
-  const [lastRun, setLastRun] = useState<Record<string, { seconds: number; credits: number }>>({});
+  const [lastRun, setLastRun] = useState<Record<string, { seconds: number; credits: number; clothsy: number }>>({});
   const [saved, setSaved] = useState<Record<string, boolean>>({});
   const [worn, setWorn] = useState<Record<string, boolean>>({});
   const [peeking, setPeeking] = useState(false);
@@ -190,6 +190,12 @@ export default function Studio({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visibleKey, person.id]);
 
+  // Upload the photo the next try-on will use in the background, so "Try on" starts straight away.
+  const warmSrc = !demo && person.consent && currentPick ? currentPick.photo.src : "";
+  useEffect(() => {
+    if (warmSrc) warmPhoto(warmSrc);
+  }, [warmSrc]);
+
   useEffect(() => {
     if (!running) return;
     const t = setInterval(() => setElapsed((now() - running.started) / 1000), 100);
@@ -216,7 +222,7 @@ export default function Studio({
     try {
       const res = await tryOnOutfit(person.id, pk.photo.src, e.garments, (step, total, g) => setRunning({ key: e.key, step, total, title: g.title, photo: pk.photo.src, started }), { fresh: opts.fresh });
       setResults((r) => ({ ...r, [k]: res.image }));
-      setLastRun((l) => ({ ...l, [k]: { seconds: (now() - started) / 1000, credits: res.creditsUsed } }));
+      setLastRun((l) => ({ ...l, [k]: { seconds: (now() - started) / 1000, credits: res.creditsUsed, clothsy: res.clothsyMs / 1000 } }));
       setFlipped((f) => ({ ...f, [e.key]: true }));
       onTried();
     } catch (err) {
@@ -505,7 +511,7 @@ export default function Studio({
                           )}
                           <div className="absolute inset-x-0 top-0 flex items-start justify-between gap-2 bg-gradient-to-b from-black/55 to-transparent p-3">
                             <span className="rounded-full bg-black/45 px-2.5 py-1 text-[11px] backdrop-blur">
-                              {peeking && center ? "Before" : demo ? "Demo preview" : lastRun[k] ? (lastRun[k].credits ? `Ready in ${lastRun[k].seconds.toFixed(1)}s` : "From history") : "From history"}
+                              {peeking && center ? "Before" : demo ? "Demo preview" : lastRun[k] ? (lastRun[k].credits ? `Ready in ${lastRun[k].seconds.toFixed(1)}s${lastRun[k].clothsy ? ` · Clothsy ${lastRun[k].clothsy.toFixed(1)}s` : ""}` : "From history") : "From history"}
                               {pk && !peeking && `, photo ${pk.index + 1}`}
                             </span>
                             {center && (

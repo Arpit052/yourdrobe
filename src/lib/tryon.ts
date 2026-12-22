@@ -4,7 +4,8 @@ import { getCached, setCached } from "./store";
 import { fingerprint } from "./image";
 import { layerOrder } from "./suggest";
 
-export type TryOnResult = { image: string; demo: boolean; creditsUsed: number };
+export type TryOnResult = { image: string; demo: boolean; creditsUsed: number; clothsyMs: number };
+type ApiResult = { image: string; demo: boolean; timing?: { upload: number; clothsy: number; finish: number }; personId?: string; garmentId?: string };
 
 /** Clothsy gets better results from a descriptive title, so make sure the colour is in it. */
 // Words that already name a type, so "Plain tee" isn't sent as "plain tee t-shirt".
@@ -90,19 +91,91 @@ function explain(data: { code?: string; which?: string | null }, garment: Garmen
   return `Clothsy couldn't use one of the photos. Check that "${garment.title}" is the only item in its photo, and that your photo shows just you, clearly.`;
 }
 
-async function callApi(person: string, garment: Garment): Promise<{ image: string; demo: boolean }> {
+/* ---------- Upload ids: a photo uploaded once can be reused for 24 hours, so it isn't sent again ---------- */
+const IDS_KEY = "yd:uploads";
+type Ids = Record<string, { id: string; exp: number }>;
+const readIds = (): Ids => {
+  try {
+    return JSON.parse(localStorage.getItem(IDS_KEY) || "{}");
+  } catch {
+    return {};
+  }
+};
+const writeIds = (ids: Ids) => {
+  try {
+    const now = Date.now();
+    localStorage.setItem(IDS_KEY, JSON.stringify(Object.fromEntries(Object.entries(ids).filter(([, v]) => v.exp > now))));
+  } catch {
+    /* storage full or private mode: photos are simply sent again */
+  }
+};
+const idKey = (jpeg: string) => fingerprint(jpeg.slice(-4096), String(jpeg.length));
+// Treat an id as usable until 30 minutes before it expires.
+const SAFE = 30 * 60 * 1000;
+async function knownId(jpeg: string) {
+  const hit = readIds()[await idKey(jpeg)];
+  return hit && hit.exp - SAFE > Date.now() ? hit.id : undefined;
+}
+async function rememberId(jpeg: string, id: string, exp = Date.now() + 24 * 3600 * 1000) {
+  const ids = readIds();
+  ids[await idKey(jpeg)] = { id, exp };
+  writeIds(ids);
+}
+const forgetIds = () => writeIds({});
+
+const warming = new Map<string, Promise<void>>();
+/**
+ * Upload a person photo in the background while the user is still choosing clothes (free),
+ * so pressing "Try on" only has to wait for the try-on itself.
+ */
+export function warmPhoto(photo: string) {
+  if (warming.has(photo)) return warming.get(photo)!;
+  const job = (async () => {
+    const jpeg = await toJpeg(photo);
+    if (await knownId(jpeg)) return;
+    const res = await fetch("/api/upload", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-yourdrobe-pass": getPasscode() },
+      body: JSON.stringify({ image: jpeg }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data.id) await rememberId(jpeg, data.id, data.expiresAt ? Date.parse(data.expiresAt) : undefined);
+  })().catch(() => {
+    warming.delete(photo); // try again next time
+  });
+  warming.set(photo, job);
+  return job;
+}
+
+async function callApi(person: string, garment: Garment, retry = true): Promise<ApiResult> {
   const [p, g] = await Promise.all([toJpeg(person), toJpeg(garment.image, 1280, 1_700_000)]);
+  await warming.get(person); // a background upload of this photo may be just finishing
+  const [personId, garmentId] = await Promise.all([knownId(p), knownId(g)]);
   let res: Response;
   try {
     res = await fetch("/api/tryon", {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-yourdrobe-pass": getPasscode() },
-      body: JSON.stringify({ person: p, garment: g, title: garmentTitle(garment), consent: true }),
+      body: JSON.stringify({
+        ...(personId ? { personId } : { person: p }),
+        ...(garmentId ? { garmentId } : { garment: g }),
+        title: garmentTitle(garment),
+        consent: true,
+      }),
     });
   } catch {
     throw new Error("Couldn't reach the server. Check that the app is still running and try again.");
   }
   const data = await res.json().catch(() => ({}));
+  // An earlier upload expired or was not found: send the photos again, once.
+  if (!res.ok && retry && (personId || garmentId) && ["INVALID_IMAGE_ID", "NOT_FOUND", "IMAGE_DOWNLOAD_FAILED"].includes(data.code)) {
+    forgetIds();
+    return callApi(person, garment, false);
+  }
+  if (res.ok && !data.demo) {
+    if (data.personId && !personId) await rememberId(p, data.personId);
+    if (data.garmentId && !garmentId) await rememberId(g, data.garmentId);
+  }
   if (res.status === 401 && data.code === "LOCKED") throw new LockedError(data.error);
   if (res.status === 413) throw new Error("That photo is too large to send. Try a smaller one.");
   if (!res.ok) throw new Error(explain(data, garment) || data.error || "Try-on failed. Please try again.");
@@ -143,6 +216,7 @@ export async function tryOnOutfit(
   let current = personPhoto;
   let demo = false;
   let creditsUsed = 0;
+  let clothsyMs = 0;
   for (let i = 0; i < ordered.length; i++) {
     const g = ordered[i];
     onStep?.(i + 1, ordered.length, g);
@@ -156,9 +230,10 @@ export async function tryOnOutfit(
     demo = demo || out.demo;
     if (!out.demo) {
       creditsUsed++;
+      clothsyMs += out.timing?.clothsy ?? 0;
       await setCached(pid, keys[i], out.image);
     }
     current = out.image;
   }
-  return { image: current, demo, creditsUsed };
+  return { image: current, demo, creditsUsed, clothsyMs };
 }

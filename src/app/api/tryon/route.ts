@@ -1,19 +1,10 @@
 import { NextResponse } from "next/server";
-import { timingSafeEqual } from "node:crypto";
 import sharp from "sharp";
-import { Clothsy, ClothsyError, friendlyMessage } from "clothsy-ai";
+import { ClothsyError, friendlyMessage } from "clothsy-ai";
+import { client, decodeDataUrl, unlocked } from "@/lib/server/clothsy";
 
 // A try-on can take up to about a minute; give the function room.
 export const maxDuration = 120;
-
-/** When APP_PASSCODE is set, only people with the code can spend try-on credits. */
-function unlocked(req: Request) {
-  const code = process.env.APP_PASSCODE;
-  if (!code) return true;
-  const given = Buffer.from(req.headers.get("x-yourdrobe-pass") ?? "");
-  const want = Buffer.from(code);
-  return given.length === want.length && timingSafeEqual(given, want);
-}
 
 /** Results come back as large PNG or WebP files; a high-quality JPEG keeps responses small and fast. */
 async function toJpeg(buf: Buffer) {
@@ -24,22 +15,14 @@ async function toJpeg(buf: Buffer) {
   }
 }
 
-const MAX_BYTES = 4 * 1024 * 1024;
-
 type Body = {
   person?: string; // data URL (JPEG/PNG)
   garment?: string; // data URL (JPEG/PNG)
+  personId?: string; // an id from an earlier upload, used instead of the photo
+  garmentId?: string;
   title?: string;
   consent?: boolean;
 };
-
-function decodeDataUrl(dataUrl: string) {
-  const match = /^data:(image\/(?:jpeg|png));base64,(.+)$/.exec(dataUrl);
-  if (!match) throw new Error("Images must be JPEG or PNG.");
-  const bytes = Uint8Array.from(Buffer.from(match[2], "base64"));
-  if (bytes.byteLength > MAX_BYTES) throw new Error("Each image must be under 4 MB.");
-  return { contentType: match[1] as "image/jpeg" | "image/png", bytes };
-}
 
 export async function POST(req: Request) {
   if (!unlocked(req)) return NextResponse.json({ error: "Enter the access code to try things on.", code: "LOCKED" }, { status: 401 });
@@ -50,7 +33,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Invalid request." }, { status: 400 });
   }
 
-  if (!body.person || !body.garment) {
+  if (!(body.person || body.personId) || !(body.garment || body.garmentId)) {
     return NextResponse.json({ error: "A photo of you and a garment are both needed." }, { status: 400 });
   }
   if (body.consent !== true) {
@@ -59,8 +42,8 @@ export async function POST(req: Request) {
 
   let person, garment;
   try {
-    person = decodeDataUrl(body.person);
-    garment = decodeDataUrl(body.garment);
+    person = body.person ? decodeDataUrl(body.person) : null;
+    garment = body.garment ? decodeDataUrl(body.garment) : null;
   } catch (e) {
     return NextResponse.json({ error: (e as Error).message }, { status: 400 });
   }
@@ -68,25 +51,31 @@ export async function POST(req: Request) {
   // Demo mode: no API key yet, so return the person photo and let the UI show a preview overlay.
   if (!process.env.CLOTHSY_API_KEY) {
     await new Promise((r) => setTimeout(r, 1200));
-    return NextResponse.json({ demo: true, image: body.person });
+    return NextResponse.json({ demo: true, image: body.person ?? null });
   }
 
   try {
     const started = Date.now();
-    const clothsy = new Clothsy({ baseUrl: process.env.CLOTHSY_BASE_URL || undefined });
-    // Upload each photo on its own, so a rejection says which photo it was.
-    const upload = (img: typeof person, which: "person" | "garment") =>
-      clothsy.images.upload(img.bytes, { contentType: img.contentType, filename: which }).catch((e) => {
-        throw Object.assign(e, { which });
-      });
-    const [personImg, garmentImg] = await Promise.all([upload(person, "person"), upload(garment, "garment")]);
+    const clothsy = client();
+    // Upload each photo on its own (or reuse an earlier upload), so a rejection says which photo it was.
+    const upload = async (img: typeof person, id: string | undefined, which: "person" | "garment") => {
+      if (!img) return id!;
+      try {
+        return (await clothsy.images.upload(img.bytes, { contentType: img.contentType, filename: which })).id;
+      } catch (e) {
+        throw Object.assign(e as object, { which });
+      }
+    };
+    const [personId, garmentId] = await Promise.all([upload(person, body.personId, "person"), upload(garment, body.garmentId, "garment")]);
+    const uploaded = Date.now();
 
     const result = await clothsy.tryons.run({
-      person: { imageId: personImg.id },
-      garment: { imageId: garmentImg.id },
+      person: { imageId: personId },
+      garment: { imageId: garmentId },
       title: body.title?.slice(0, 120) || undefined,
       consent: true,
     });
+    const generated = Date.now();
 
     // resultUrl expires after 24 hours, so hand the image bytes back for the app to keep.
     const imgRes = await fetch(result.resultUrl);
@@ -100,6 +89,9 @@ export async function POST(req: Request) {
       demo: false,
       image: `data:${type};base64,${b64}`,
       ms: Date.now() - started,
+      timing: { upload: uploaded - started, clothsy: generated - uploaded, finish: Date.now() - generated },
+      personId,
+      garmentId,
     });
   } catch (e) {
     const status = e instanceof ClothsyError && e.status ? e.status : 500;
