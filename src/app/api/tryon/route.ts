@@ -16,6 +16,8 @@ type Body = {
   consent?: boolean;
   /** Answer with Clothsy's result link as soon as it's ready; the app fetches its own copy afterwards. */
   fast?: boolean;
+  /** The app's id for this try-on. Asking again with the same id never starts or charges a second one. */
+  attempt?: string;
   /** Sent when Try on is pressed: wakes this function and its connection to Clothsy. Uses no credit. */
   ping?: boolean;
 };
@@ -83,6 +85,7 @@ export async function POST(req: Request) {
       garment: { imageId: garmentId },
       title: body.title?.slice(0, 120) || undefined,
       consent: true,
+      idempotencyKey: /^[A-Za-z0-9_-]{8,128}$/.test(body.attempt ?? "") ? body.attempt : undefined,
     });
     const generated = Date.now();
 

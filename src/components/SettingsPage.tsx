@@ -75,7 +75,7 @@ export default function SettingsPage({
 
       <section>
         <h2 className="font-display mb-3 text-3xl">Data</h2>
-        <p className="mb-3 text-sm text-muted">Photos, closets, looks and try-ons are stored only in this browser. Photos are sent to Clothsy only when you try something on.</p>
+        <p className="mb-3 text-sm text-muted">Photos, closets, looks and try-ons are stored only in this browser. Your photo and the piece in focus are sent to Clothsy AI when you open Try on.</p>
         <div className="space-y-2 rounded-[24px] border border-line bg-white/5 p-4">
           <div className="flex flex-wrap items-center gap-2">
             <button

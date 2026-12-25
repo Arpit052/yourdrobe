@@ -119,7 +119,7 @@ export default function Me({
             <input type="checkbox" className="mt-0.5 h-4 w-4 accent-[#fbf7f2]" checked={person.consent} onChange={(e) => updatePerson((p) => ({ ...p, consent: e.target.checked }))} />
             <span>
               {person.name} is 18 or older, these are their photos, and they agree to them being processed by the Clothsy AI try-on service.
-              <span className="mt-1 block text-xs text-muted">Photos stay in this browser and are only sent when you try something on.</span>
+              <span className="mt-1 block text-xs text-muted">Photos are kept in this browser. They go to Clothsy AI when you open Try on, so your result starts faster.</span>
             </span>
           </label>
         </section>

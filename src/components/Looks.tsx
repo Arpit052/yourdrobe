@@ -3,6 +3,7 @@ import { useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { Download, Leaf, Sparkles, Trash2, X } from "lucide-react";
 import type { Garment, Look } from "@/lib/types";
+import { AI_CAPTION } from "@/lib/ailabel";
 
 export default function Looks({
   looks,
@@ -49,7 +50,7 @@ export default function Looks({
               className="group relative mb-3 block w-full overflow-hidden rounded-3xl border border-line text-left sm:mb-4"
             >
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={l.image} alt={l.name} loading="lazy" decoding="async" className="w-full transition duration-500 group-hover:scale-[1.03]" />
+              <img src={l.image} alt={`AI-generated preview: ${l.name}`} loading="lazy" decoding="async" className="w-full transition duration-500 group-hover:scale-[1.03]" />
               <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent p-3 pt-10">
                 <span className="block truncate text-sm font-medium">{l.name}</span>
                 <span className="mt-1 flex -space-x-2">
@@ -71,14 +72,14 @@ export default function Looks({
             <motion.div layoutId={`look-${open.id}`} className="glass-strong w-full max-w-md overflow-hidden rounded-[32px]" onClick={(e) => e.stopPropagation()}>
               <div className="relative">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={open.image} alt={open.name} className="max-h-[65vh] w-full bg-black/40 object-contain" />
+                <img src={open.image} alt={`AI-generated preview: ${open.name}`} className="max-h-[65vh] w-full bg-black/40 object-contain" />
                 <button onClick={() => setOpen(null)} className="absolute top-3 right-3 flex h-10 w-10 items-center justify-center rounded-full bg-black/50 backdrop-blur" aria-label="Close">
                   <X size={16} />
                 </button>
               </div>
               <div className="p-4">
                 <p className="font-display text-2xl">{open.name}</p>
-                <p className="text-xs text-muted">Saved {new Date(open.createdAt).toLocaleDateString(undefined, { day: "numeric", month: "short" })}</p>
+                <p className="text-xs text-muted">Saved {new Date(open.createdAt).toLocaleDateString(undefined, { day: "numeric", month: "short" })}{open.demo ? "" : `. ${AI_CAPTION}`}</p>
                 <div className="mt-4 flex flex-wrap gap-2">
                   <button
                     className="btn"

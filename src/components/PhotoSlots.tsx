@@ -54,7 +54,6 @@ export default function PhotoSlots({ photos, setPhotos, onCamera }: { photos: Pe
         {slots.map((p, i) =>
           p ? (
             <motion.div layout key={p.id} className="group relative aspect-[3/4] overflow-hidden rounded-2xl bg-white/5 ring-1 ring-white/15">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
               <button onClick={() => setView(i)} className="absolute inset-0 cursor-zoom-in" aria-label={`View photo ${i + 1}`}>
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={p.src} alt={`Photo ${i + 1}`} className="h-full w-full object-cover transition duration-300 group-hover:scale-[1.03]" />
@@ -79,10 +78,10 @@ export default function PhotoSlots({ photos, setPhotos, onCamera }: { photos: Pe
                   </span>
                 ) : (
                   <>
-                    <span className="block font-medium">{p.meta.full ? "Full length" : "Upper body"}</span>
+                    <span className="block font-medium">{p.meta.checks.some((c) => c.id === "pose") ? "Photo added" : p.meta.full ? "Full length" : "Upper body"}</span>
                     {(() => {
                       const issues = p.meta.checks.filter((c) => c.ok === false).length;
-                      return <span className={issues ? "text-clay" : "text-moss"}>{issues ? `${issues} tip${issues > 1 ? "s" : ""}` : "Great for try-on"}</span>;
+                      return <span className={issues ? "text-clay" : p.meta.checks.some((c) => c.ok === null) ? "text-muted" : "text-moss"}>{issues ? `${issues} tip${issues > 1 ? "s" : ""}` : p.meta.checks.some((c) => c.ok === null) ? "Pose not checked" : "Great for try-on"}</span>;
                     })()}
                   </>
                 )}
@@ -216,7 +215,7 @@ function PhotoViewer({ photos, index, setIndex, onRemove }: { photos: PersonPhot
           {p.meta ? (
             <>
               <div>
-                <p className="font-display text-3xl leading-none">{p.meta.full ? "Full length" : "Upper body"}</p>
+                <p className="font-display text-3xl leading-none">{p.meta.checks.some((c) => c.id === "pose") ? "Photo added" : p.meta.full ? "Full length" : "Upper body"}</p>
                 <p className="mt-1 text-sm text-muted">{p.meta.full ? "Used for everything, including trousers, skirts and dresses." : "Used for tops and jackets. Add a full-length photo for trousers and dresses."}</p>
               </div>
               <ul className="space-y-1.5">

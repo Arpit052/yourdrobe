@@ -54,6 +54,13 @@ export const COLORS = [
 ] as const;
 export type Color = (typeof COLORS)[number];
 
+/** The colour a name mentions ("Sky blue linen shirt" → "sky blue"), if any. */
+export function colorInName(name: string): Color | null {
+  const low = name.toLowerCase().replace(/\bgray\b/g, "grey");
+  const found = COLORS.filter((c) => c !== "multi" && c !== "denim" && new RegExp(`\\b${c}\\b`).test(low));
+  return found.sort((a, b) => b.length - a.length)[0] ?? null;
+}
+
 export const NEUTRALS: Color[] = ["black", "white", "cream", "grey", "beige", "khaki", "tan", "navy", "denim", "brown"];
 
 /** Swatch colours for the picker and for matching a photo's main colour. */

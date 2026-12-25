@@ -1,15 +1,17 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { ChevronLeft, ChevronRight, Download, Eye, Leaf, LoaderCircle, Maximize2, Pencil, Plus, RefreshCw, RotateCcw, Shirt, Sparkles } from "lucide-react";
-import { OCCASIONS, guessKind, type Category, type Garment, type Look, type Person, type PersonPhoto } from "@/lib/types";
+import { ChevronLeft, ChevronRight, Download, Eye, Leaf, LoaderCircle, Maximize2, Pencil, Plus, RefreshCw, RotateCcw, Shirt, Sparkles, Trash2 } from "lucide-react";
+import { guessKind, type Category, type Garment, type Look, type Person, type PersonPhoto } from "@/lib/types";
 import { recommendLooks } from "@/lib/suggest";
 import LookBuilder from "./LookBuilder";
-import { LockedError, creditsNeeded, getPasscode, peekOutfit, setPasscode, tryOnOutfit, wakeUp, warmGarment, warmPhoto } from "@/lib/tryon";
+import { LockedError, creditsNeeded, getPasscode, peekOutfit, setPasscode, tryOnOutfit, wakeUp, type TryOnResult, warmGarment, warmPhoto } from "@/lib/tryon";
 import { pickPhoto } from "@/lib/pick";
 import { preflight } from "@/lib/preflight";
 import { getDisplay, type Display } from "@/lib/cutout";
-import { uid } from "@/lib/store";
+import { loadCustom, saveCustom, uid } from "@/lib/store";
+import { AI_CAPTION } from "@/lib/ailabel";
 import Avatar from "./Avatar";
 import ResultViewer from "./ResultViewer";
 import ProfileMenu, { type ProfileMenuActions } from "./ProfileMenu";
@@ -19,6 +21,9 @@ type Entry = { key: string; garments: Garment[]; label: string; reason?: string;
 type Running = { key: string; step: number; total: number; title: string; photo: string; started: number; startsAt?: number };
 // A short pause after pressing Try on, so an accidental press can be cancelled before any credit is used.
 const GRACE_MS = 1000;
+// A try-on keeps going if you look at another page of the app meanwhile; coming back picks it up again.
+type Job = { entry: Entry; tab: TabId; photoId: string; running: Running; ctrl: AbortController; done: Promise<TryOnResult> };
+const jobs = new Map<string, Job>();
 
 export const STUDIO_TABS: { id: TabId; label: string }[] = [
   { id: "outfits", label: "Outfits" },
@@ -33,6 +38,7 @@ const NOUN: Record<Category, string> = { top: "top", bottom: "bottom", dress: "d
 const ORDER: Category[] = ["accessory", "layer", "top", "dress", "bottom", "shoes"];
 const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
 const now = () => performance.now();
+const labelOf = (gs: Garment[]) => [...gs].sort((a, b) => ORDER.indexOf(a.category) - ORDER.indexOf(b.category)).map((g) => g.title).join(" + ");
 const idsKey = (gs: Garment[]) => gs.map((g) => g.id).sort().join();
 
 /**
@@ -124,7 +130,6 @@ export default function Studio({
   // Looks the person put together, then the stylist's few best ideas (not every possible pair).
   const [custom, setCustom] = useState<Entry[]>([]);
   const [building, setBuilding] = useState(false);
-  const labelOf = (gs: Garment[]) => [...gs].sort((a, b) => ORDER.indexOf(a.category) - ORDER.indexOf(b.category)).map((g) => g.title).join(" + ");
   const outfits = useMemo<Entry[]>(() => {
     const live = custom.map((c) => ({ ...c, garments: c.garments.map((g) => closet.find((x) => x.id === g.id)).filter((g): g is Garment => !!g) })).filter((c) => c.garments.length);
     const mine = new Set(live.map((c) => idsKey(c.garments)));
@@ -145,6 +150,26 @@ export default function Studio({
     const i = closet.filter((g) => g.category === initialFocus.category).findIndex((g) => g.id === initialFocus.id);
     return { ...base, [initialFocus.category]: Math.max(0, i) };
   });
+  // Outfits built by hand are kept with the profile.
+  useEffect(() => {
+    let gone = false;
+    loadCustom(person.id).then((sets) => {
+      if (gone) return;
+      const kept = sets.map((ids) => ids.map((id) => closet.find((g) => g.id === id)).filter((g): g is Garment => !!g)).filter((gs) => gs.length);
+      setCustom((c) => (c.length ? c : kept.map((gs) => ({ key: `c:${idsKey(gs)}`, garments: gs, label: labelOf(gs), custom: true }))));
+      // A hand-built outfit is being tried on right now: stay on its card.
+      const at = kept.findIndex((gs) => `c:${idsKey(gs)}` === jobs.get(person.id)?.entry.key);
+      if (at >= 0 && !initialFocus) setIndexes((s) => ({ ...s, outfits: at }));
+    });
+    return () => {
+      gone = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [person.id]);
+  const keepCustom = (next: Entry[]) => {
+    setCustom(next);
+    saveCustom(person.id, next.map((e) => e.garments.map((g) => g.id))).catch(() => {});
+  };
   const idx = entries.length ? Math.min(indexes[activeTab], entries.length - 1) : 0;
   const current = entries[idx] as Entry | undefined;
 
@@ -246,7 +271,7 @@ export default function Studio({
 
   useEffect(() => {
     if (!toast) return;
-    const t = setTimeout(() => setToast(null), 2200);
+    const t = setTimeout(() => setToast(null), Math.max(2200, toast.length * 65));
     return () => clearTimeout(t);
   }, [toast]);
 
@@ -267,7 +292,6 @@ export default function Studio({
     }
     setError("");
     const e = current;
-    const k = rkey(e, pk.photo);
     const ctrl = new AbortController();
     stopper.current = ctrl;
     setElapsed(0);
@@ -287,9 +311,24 @@ export default function Studio({
     }
     const started = now();
     setElapsed(0);
-    setRunning({ key: e.key, step: 1, total: e.garments.length, title: e.garments[0].title, photo: pk.photo.src, started });
+    const job = { entry: e, tab: activeTab, photoId: pk.photo.id, ctrl, running: { key: e.key, step: 1, total: e.garments.length, title: e.garments[0].title, photo: pk.photo.src, started } } as Job;
+    job.done = tryOnOutfit(person.id, pk.photo.src, e.garments, (step, total, g) => {
+      job.running = { ...job.running, step, total, title: g.title };
+      setRunning(job.running);
+    }, { fresh: opts.fresh, signal: ctrl.signal });
+    jobs.set(person.id, job);
+    await follow(job, opts.fresh);
+  }
+
+  /** Show a try-on that is running, and its result when it's ready. */
+  async function follow(job: Job, fresh?: boolean) {
+    const { entry: e, ctrl } = job;
+    const { started } = job.running;
+    const k = `${e.key}|${job.photoId}`;
+    stopper.current = ctrl;
+    setRunning(job.running);
     try {
-      const res = await tryOnOutfit(person.id, pk.photo.src, e.garments, (step, total, g) => setRunning({ key: e.key, step, total, title: g.title, photo: pk.photo.src, started }), { fresh: opts.fresh, signal: ctrl.signal });
+      const res = await job.done;
       setResults((r) => ({ ...r, [k]: res.image }));
       // The result shows straight from Clothsy; swap in the app's saved copy once it's here.
       saving.current[k] = res.settled;
@@ -299,16 +338,38 @@ export default function Studio({
       onTried();
     } catch (err) {
       if (ctrl.signal.aborted) {
-        setToast(e.garments.length > 1 ? "Stopped. Layers not started yet used no credit." : "Stopped.");
+        setToast(e.garments.length > 1 ? "Stopped. Pieces not started yet used no credit." : "Stopped. Try on again soon and it won't cost a second credit.");
       } else if (err instanceof LockedError) {
         setCode("");
-        setAskCode({ wrong: Boolean(getPasscode()), fresh: opts.fresh });
+        setAskCode({ wrong: Boolean(getPasscode()), fresh });
       } else setError((err as Error).message);
     } finally {
+      if (jobs.get(person.id) === job) jobs.delete(person.id);
       setRunning(null);
       stopper.current = null;
     }
   }
+
+  // Back from another page while a try-on is running: go to its card and keep showing it.
+  useEffect(() => {
+    const job = jobs.get(person.id);
+    if (!job) return;
+    let gone = false;
+    const every = setInterval(() => setRunning((r) => (r && !gone ? job.running : r)), 500);
+    queueMicrotask(() => {
+      if (gone) return;
+      if (!initialFocus) {
+        setTab(job.tab);
+        setIndexes((s) => ({ ...s, [job.tab]: Math.max(0, (job.tab === "outfits" ? outfits : closet.filter((g) => g.category === job.tab).map((g) => ({ key: g.id }))).findIndex((x) => x.key === job.entry.key)) }));
+      }
+      follow(job).finally(() => clearInterval(every));
+    });
+    return () => {
+      gone = true;
+      clearInterval(every);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   /* ---------------- Keys, wheel, drag ---------------- */
   const keys = useRef({ tryOn, select, idx });
@@ -318,7 +379,7 @@ export default function Studio({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
-      if (t.closest("input, textarea, select, [contenteditable]")) return;
+      if (t.closest("input, textarea, select, [contenteditable]") || document.querySelector("[role=dialog]")) return;
       const k = keys.current;
       if (e.key === "ArrowRight") k.select(k.idx + 1);
       else if (e.key === "ArrowLeft") k.select(k.idx - 1);
@@ -579,6 +640,11 @@ export default function Studio({
                                     )}
                                   </button>
                                 )}
+                                {e.custom && (
+                                  <button onClick={() => keepCustom(custom.filter((x) => x.key !== e.key))} disabled={!!running} className="btn-ghost h-11 w-11 p-0!" aria-label={`Remove ${e.label} from Outfits`} title="Remove from Outfits">
+                                    <Trash2 size={15} />
+                                  </button>
+                                )}
                                 {e.garments.length === 1 && (
                                   <button onClick={() => onEdit(e.garments[0])} className="btn-ghost h-11 w-11 p-0!" aria-label={`Edit ${e.label}`} title="Edit">
                                     <Pencil size={15} />
@@ -598,7 +664,7 @@ export default function Studio({
                       {res && (
                         <>
                           {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img src={center && peeking && pk ? pk.photo.src : res} alt={`${person.name} wearing ${e.label}`} className="absolute inset-0 h-full w-full object-cover" />
+                          <img src={center && peeking && pk ? pk.photo.src : res} alt={peeking && center ? `${person.name}, original photo` : `AI-generated preview of ${person.name} wearing ${e.label}`} className="absolute inset-0 h-full w-full object-cover" />
                           {isFlipped && !reduce && (
                             <motion.span
                               key={`sweep-${k}`}
@@ -710,8 +776,18 @@ export default function Studio({
         ) : current && currentPick && !curFlipped ? (
           <p>
             {single ? `${single.title}` : current.label} on photo {currentPick.index + 1}: {currentPick.reason.toLowerCase()}.
+            {person.photos.length > 1 && (
+              <button
+                className="ml-1.5 text-ink underline underline-offset-2 sm:hidden"
+                onClick={() => setPhotoOverride((o) => ({ ...o, [current.key]: person.photos[(currentPick.index + 1) % person.photos.length].id }))}
+              >
+                Change photo
+              </button>
+            )}
             <span className="hidden lg:inline"> Use ← → or swipe to browse.</span>
           </p>
+        ) : curFlipped && !demo ? (
+          <p>{AI_CAPTION}</p>
         ) : (
           <p className="hidden lg:block">Use ← → or swipe to browse.</p>
         )}
@@ -790,7 +866,7 @@ export default function Studio({
           onDone={(items) => {
             setBuilding(false);
             const entry: Entry = { key: `c:${idsKey(items)}`, garments: items, label: labelOf(items), custom: true };
-            setCustom((c) => [entry, ...c.filter((x) => x.key !== entry.key)]);
+            keepCustom([entry, ...custom.filter((x) => x.key !== entry.key)]);
             setTab("outfits");
             setIndexes((s) => ({ ...s, outfits: 0 }));
             setToast("Added to Outfits. Press Try on when ready.");
@@ -834,13 +910,17 @@ export default function Studio({
           </motion.div>
         )}
       </AnimatePresence>
+      {/* On the page itself, so it sits just above the tab bar wherever the cards are */}
+      {typeof document !== "undefined" && createPortal(
       <AnimatePresence>
         {toast && (
-          <motion.p initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 12 }} className="fixed bottom-24 left-1/2 z-50 -translate-x-1/2 rounded-full bg-ink px-4 py-2 text-sm font-medium text-night shadow-xl sm:bottom-8" role="status">
+          <motion.p initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 12 }} className="fixed bottom-24 left-1/2 z-50 w-max max-w-[92vw] -translate-x-1/2 rounded-3xl bg-ink px-4 py-2 text-center text-sm font-medium text-night shadow-xl sm:bottom-8" role="status">
             {toast}
           </motion.p>
         )}
-      </AnimatePresence>
+      </AnimatePresence>,
+        document.body,
+      )}
     </div>
   );
 }

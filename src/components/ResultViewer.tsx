@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { motion } from "motion/react";
 import { Download, X } from "lucide-react";
+import { AI_CAPTION } from "@/lib/ailabel";
 
 /**
  * The try-on result full screen, whole and uncropped. With the original photo, a line can be
@@ -59,7 +60,7 @@ export default function ResultViewer({ after, before, title, caption, onClose }:
         style={{ aspectRatio: ratio, height: "78vh" }}
       >
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={after} alt={title} draggable={false} onLoad={(e) => setRatio(e.currentTarget.naturalWidth / e.currentTarget.naturalHeight || 3 / 4)} className="absolute inset-0 h-full w-full object-contain" />
+        <img src={after} alt={`AI-generated preview: ${title}`} draggable={false} onLoad={(e) => setRatio(e.currentTarget.naturalWidth / e.currentTarget.naturalHeight || 3 / 4)} className="absolute inset-0 h-full w-full object-contain" />
         {before && (
           <>
             {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -72,7 +73,7 @@ export default function ResultViewer({ after, before, title, caption, onClose }:
           </>
         )}
       </div>
-      {before && <p className="text-xs text-muted">Drag the line to compare.</p>}
+      <p className="text-center text-xs text-muted">{before && "Drag the line to compare. "}{AI_CAPTION}</p>
     </motion.div>,
     document.body,
   );

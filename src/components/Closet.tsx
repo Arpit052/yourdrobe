@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { CircleAlert, CircleCheck, ImagePlus, Pencil, Plus, Sparkles, Trash2, X } from "lucide-react";
-import { CATEGORIES, COLORS, COLOR_HEX, KINDS, OCCASIONS, guessKind, kindCategory, type Category, type Color, type Garment, type Occasion, FITS, WEARS } from "@/lib/types";
+import { CATEGORIES, COLORS, colorInName, COLOR_HEX, KINDS, OCCASIONS, guessKind, kindCategory, type Category, type Color, type Garment, type Occasion, FITS, WEARS } from "@/lib/types";
 import { detectColor } from "@/lib/color";
 import { compressImage } from "@/lib/image";
 import { suggestOccasions } from "@/lib/occasions";
@@ -180,6 +180,7 @@ function GarmentForm({ onSave, onCancel, initial }: { onSave: (g: Garment) => vo
   const [wear, setWear] = useState<string>(initial?.wear ?? "As in the photo");
   const [color, setColor] = useState<Color>(initial?.color ?? "black");
   const [autoColor, setAutoColor] = useState(false);
+  const [colorTouched, setColorTouched] = useState(!!initial);
   const [occasions, setOccasions] = useState<Occasion[]>(initial?.occasions ?? ["casual"]);
   const [error, setError] = useState("");
   const [checks, setChecks] = useState<Check[] | null>(null);
@@ -216,7 +217,8 @@ function GarmentForm({ onSave, onCancel, initial }: { onSave: (g: Garment) => vo
       // Suggest the main colour from the photo; the user can still change it.
       detectColor(src)
         .then((c) => {
-          if (c) {
+          // A colour in the name, or one already picked, beats a guess from the photo.
+          if (c && !colorTouched && !colorInName(title)) {
             setColor(c);
             setAutoColor(true);
           }
@@ -286,6 +288,11 @@ function GarmentForm({ onSave, onCancel, initial }: { onSave: (g: Garment) => vo
               if (k) {
                 setKind(k);
                 setCategory(kindCategory(k));
+              }
+              const named = !colorTouched && colorInName(e.target.value);
+              if (named) {
+                setColor(named);
+                setAutoColor(false);
               }
             }} />
           <p className={`mt-1.5 text-xs ${title && !nameOk ? "text-clay" : "text-muted"}`}>
@@ -390,6 +397,7 @@ function GarmentForm({ onSave, onCancel, initial }: { onSave: (g: Garment) => vo
                 onClick={() => {
                   setColor(c);
                   setAutoColor(false);
+                  setColorTouched(true);
                 }}
                 className={`h-7 w-7 rounded-full ring-1 ring-white/20 transition ${color === c ? "scale-110 ring-2 ring-ink ring-offset-2 ring-offset-[#2a2430]" : "hover:scale-110"}`}
                 style={{ background: COLOR_HEX[c] }}

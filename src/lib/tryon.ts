@@ -1,10 +1,11 @@
 "use client";
-import { WEARS, guessKind, type Garment } from "./types";
+import { WEARS, colorInName, guessKind, type Garment } from "./types";
 import { getCached, setCached } from "./store";
 import { fingerprint } from "./image";
 import { frameGarment } from "./framing";
 import { layerOrder } from "./suggest";
 import { restoreOriginal } from "./restore";
+import { labelAsAi } from "./ailabel";
 
 /**
  * `image` can be Clothsy's own link to the result, shown straight away and at full quality;
@@ -43,7 +44,7 @@ export function garmentTitle(g: Garment) {
   // Add the fit ("oversized", "wide-leg") if the name doesn't say it: it changes how the garment drapes.
   if (g.fit && !low().includes(g.fit.toLowerCase())) t = `${g.fit.toLowerCase()} ${t[0].toLowerCase()}${t.slice(1)}`;
   // Add the colour if the name doesn't say it.
-  if (g.color !== "multi" && !low().includes(g.color)) t = `${g.color} ${t[0].toLowerCase()}${t.slice(1)}`;
+  if (g.color !== "multi" && !low().includes(g.color) && !colorInName(g.title)) t = `${g.color} ${t[0].toLowerCase()}${t.slice(1)}`;
   // How it's worn goes last ("…, worn off one shoulder"), when it isn't simply as in the photo.
   const wear = g.wear && WEARS[g.category].find((w) => w.label === g.wear)?.words;
   // Clothsy reads up to 120 characters: shorten a long name, never the part about how it's worn.
@@ -199,8 +200,42 @@ export function wakeUp() {
   }
 }
 
+/* ---------- One id per try-on, kept until it's finished ---------- */
+// Clothsy never charges twice for the same id. If the page is reloaded, the connection drops or the
+// person presses Stop, pressing Try on again picks up the try-on that was already paid for.
+const ATTEMPTS_KEY = "yd:attempts";
+type Attempts = Record<string, { id: string; at: number; tries: number }>;
+const readAttempts = (): Attempts => {
+  try {
+    return JSON.parse(localStorage.getItem(ATTEMPTS_KEY) || "{}");
+  } catch {
+    return {};
+  }
+};
+const writeAttempts = (a: Attempts) => {
+  try {
+    localStorage.setItem(ATTEMPTS_KEY, JSON.stringify(a));
+  } catch {
+    /* private mode */
+  }
+};
+export function attemptId(key: string) {
+  const all = Object.fromEntries(Object.entries(readAttempts()).filter(([, v]) => Date.now() - v.at < 3600_000));
+  const old = all[key];
+  const next = old && old.tries < 3 ? { ...old, tries: old.tries + 1 } : { id: crypto.randomUUID(), at: Date.now(), tries: 1 };
+  writeAttempts({ ...all, [key]: next });
+  return next.id;
+}
+export function endAttempt(key: string) {
+  const all = readAttempts();
+  delete all[key];
+  writeAttempts(all);
+}
+// After these, the try-on may still be running or can be asked for again with the same id.
+const STILL_OPEN = ["INTERNAL_ERROR", "START_FAILED", "UNAVAILABLE", "CONNECTION_ERROR", "TRYON_TIMEOUT", "RATE_LIMITED"];
+
 /** `prev` is the previous layer's result link: Clothsy can read it directly, so it isn't uploaded again. */
-async function callApi(personIn: string | Promise<string>, garment: Garment, retry = true, prev?: { url: string; sig: string }, signal?: AbortSignal): Promise<ApiResult> {
+async function callApi(personIn: string | Promise<string>, garment: Garment, attempt: string, retry = true, prev?: { url: string; sig: string }, signal?: AbortSignal): Promise<ApiResult> {
   // With the previous layer's link, the person photo itself isn't needed (it may still be on its way).
   const person = prev ? "" : await personIn;
   // Background uploads of these photos may be just finishing.
@@ -221,26 +256,29 @@ async function callApi(personIn: string | Promise<string>, garment: Garment, ret
         title: garmentTitle(garment),
         consent: true,
         fast: true,
+        attempt: attemptId(attempt),
       }),
     });
   } catch (e) {
     if (signal?.aborted) throw e;
-    throw new Error("Couldn't reach the server. Check that the app is still running and try again.");
+    throw new Error("Couldn't connect. Check your internet and press Try on again: nothing is charged twice.");
   }
   const data = await res.json().catch(() => ({}));
+  if (res.ok || (data.code && !STILL_OPEN.includes(data.code))) endAttempt(attempt);
   // An earlier upload expired or was not found: send the photos again, once.
   if (!res.ok && retry && prev && ["INVALID_REQUEST", "BAD_REQUEST", "IMAGE_DOWNLOAD_FAILED"].includes(data.code)) {
-    return callApi(personIn, garment, false, undefined, signal); // the previous layer's link couldn't be used: send that photo instead
+    return callApi(personIn, garment, attempt, false, undefined, signal); // the previous layer's link couldn't be used: send that photo instead
   }
   if (!res.ok && retry && (personId || garmentId) && ["INVALID_IMAGE_ID", "NOT_FOUND", "IMAGE_DOWNLOAD_FAILED"].includes(data.code)) {
     forgetIds();
-    return callApi(personIn, garment, false, prev, signal);
+    return callApi(personIn, garment, attempt, false, prev, signal);
   }
   if (res.ok && !data.demo) {
     if (data.personId && !personId && person) await rememberId(person, data.personId);
     if (data.garmentId && !garmentId) await rememberId(garment.image, data.garmentId);
   }
   if (res.status === 401 && data.code === "LOCKED") throw new LockedError(data.error);
+  if (data.code === "INSUFFICIENT_CREDITS") throw new Error("This site has used all its try-on credits. Looks you've already made still open.");
   if (res.status === 413) throw new Error("That photo is too large to send. Try a smaller one.");
   if (!res.ok) throw new Error(explain(data, garment) || data.error || "Try-on failed. Please try again.");
   return data;
@@ -315,7 +353,7 @@ export async function tryOnOutfit(
     }
     // Stopped: don't start another layer, so no more credits are used.
     if (opts.signal?.aborted) throw new DOMException("Stopped", "AbortError");
-    const out = await callApi(saved, g, true, link, opts.signal);
+    const out = await callApi(saved, g, `${pid}:${keys[i]}`, true, link, opts.signal);
     link = out.resultUrl && out.resultSig ? { url: out.resultUrl, sig: out.resultSig } : undefined;
     demo = demo || out.demo;
     if (!out.demo) {
@@ -337,8 +375,9 @@ export async function tryOnOutfit(
         /* private mode */
       }
       saved = fetchResult(out.resultUrl, out.resultSig).then(async (raw) => {
-        const img = await base.then((b) => restoreOriginal(b, raw, small)).catch(() => raw);
-        await setCached(pid, key, img);
+        const img = await base.then((b) => restoreOriginal(b, raw, small)).catch(() => raw).then(labelAsAi);
+        // If the browser is out of space the look still shows; it just isn't kept.
+        await setCached(pid, key, img).catch(() => {});
         return img;
       });
       saved.catch(() => {});

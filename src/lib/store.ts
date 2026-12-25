@@ -6,6 +6,7 @@ import type { Garment, Look, Person } from "./types";
 const K = {
   profiles: "yd:profiles",
   closet: (pid: string) => `yd:p:${pid}:closet`,
+  custom: (pid: string) => `yd:p:${pid}:custom`,
   looks: (pid: string) => `yd:p:${pid}:looks`,
   cache: (pid: string, key: string) => `yd:tryon:${pid}:${key}`,
   // single-user data from earlier versions
@@ -29,6 +30,10 @@ export const saveCloset = (pid: string, items: Garment[]) => set(K.closet(pid), 
 export const loadLooks = async (pid: string) => ((await get(K.looks(pid))) as Look[] | undefined) ?? [];
 export const saveLooks = (pid: string, looks: Look[]) => set(K.looks(pid), looks);
 
+/** Outfits put together by hand, as lists of garment ids. */
+export const loadCustom = async (pid: string) => ((await get(K.custom(pid))) as string[][] | undefined) ?? [];
+export const saveCustom = (pid: string, sets: string[][]) => set(K.custom(pid), sets);
+
 // Try-on cache, per profile: the same photo + garments never spends a second credit.
 export const getCached = async (pid: string, key: string) => (await get(K.cache(pid, key))) as string | undefined;
 export const setCached = (pid: string, key: string, image: string) => set(K.cache(pid, key), image);
@@ -43,7 +48,7 @@ export const clearTryOnCache = (pid: string) => deleteWhere((k) => k.startsWith(
 
 /** Remove a profile and everything that belongs to it. */
 export async function deleteProfileData(pid: string) {
-  await Promise.all([del(K.closet(pid)), del(K.looks(pid)), clearTryOnCache(pid)]);
+  await Promise.all([del(K.closet(pid)), del(K.looks(pid)), del(K.custom(pid)), clearTryOnCache(pid)]);
 }
 
 /** Wipe everything yourdrobe stored in this browser. */

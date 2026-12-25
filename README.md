@@ -6,6 +6,8 @@
 
 yourdrobe is a personal fitting room for the clothes you already own. Everyone in the house gets a profile, adds their wardrobe, and sees any piece or full outfit on their own photo in seconds, powered by the Clothsy AI virtual try-on API.
 
+**Live app: [yourdrobe.vercel.app](https://yourdrobe.vercel.app)**
+
 Built for **HackTheFashion Global'26**.
 
 ---
@@ -51,10 +53,10 @@ Virtual try-on is usually built for shops, to sell you the next thing. yourdrobe
 
 ## Try it
 
-1. Open the live app and press **Get started**.
+1. Open [the live app](https://yourdrobe.vercel.app) and press **Get started**.
 2. Make a profile: a name, a colour and one clear photo of yourself. Upload one, or use the guided camera, which tells you when your pose is right.
 3. Go to **Closet** and add a garment photo, or start with the sample closet.
-4. Open **Try on**, pick a piece and press **Try on**. In about a minute the card flips over to show the result and how long it took.
+4. Open **Try on**, pick a piece and press **Try on**. In about half a minute the card flips over to show the result and how long it took.
 5. Press and hold the result to compare it with your original photo. Save it to **Looks** or try again.
 
 On the hosted site, real try-ons ask for an **access code**, so that the limited API credits are not used up by anyone who finds the link. Judges get the code in the submission notes. Without it, the whole app works in demo mode, where the try-on step returns your own photo.
@@ -124,7 +126,8 @@ When you press **Try again**, only the last layer is redone. The layers undernea
 - **Time on screen.** While Clothsy works, a band of light scans your photo, with a live timer, the garment being added ("Dressing Riya in Blue jeans") and a progress bar for each layer. The result shows how long it took in total and how much of that was Clothsy itself ("Ready in 24.1s · Clothsy 22.8s").
 - **Instant replays.** Every step of every try-on is saved in your browser, keyed by a fingerprint of the exact photos used. Opening a look you have already tried is instant and costs nothing.
 - **Smaller responses.** Results are converted to JPEG on the server before they are sent to the browser, so they arrive faster.
-- **Credits on screen.** The header shows the credits left on the API account, and a credit is only used when a try-on succeeds. Failed try-ons are not charged.
+- **Never charged twice.** Every try-on has its own id, kept until it finishes. If the page is reloaded, the connection drops or you press Stop, pressing **Try on** again picks up the same try-on. It also keeps running while you look at another section of the app.
+- **Credits on screen.** The header shows the credits left on the API account, an outfit's button shows what it will cost, and a credit is only used when a try-on succeeds. Failed try-ons are not charged.
 
 ## Profiles
 
@@ -154,7 +157,8 @@ Each time you log a look as worn, the app updates when each piece was last worn,
 ## Privacy and safety
 
 - **No accounts and no database.** Profiles, photos, clothes and looks are saved only in your own browser.
-- Photos leave your device only when you press **Try on**. They go to the yourdrobe server and on to Clothsy for that try-on, and are not stored on the server.
+- Once a person has agreed, their photo and the piece in focus are sent to Clothsy when they open **Try on**, so results start faster. They pass through the yourdrobe server, which stores nothing.
+- **Labelled as AI.** Every result is shown as an AI-generated try-on, and the standard AI marker (IPTC, in the file's XMP data) is written into every image the app keeps or downloads.
 - Before a person's first try-on, the app asks to confirm that they are 18 or older and agree to their photo being sent to Clothsy AI.
 - Settings can clear a person's try-on history, delete a profile, or clear everything, at any time.
 
@@ -179,7 +183,9 @@ The app is made of soft glass panels floating over a blurred copy of the current
 src/
   app/
     page.tsx              app shell: welcome, profile picker, sections
-    api/tryon/route.ts    the only place the Clothsy API is called
+    api/tryon/route.ts    where try-ons are made
+    api/upload/route.ts   sends photos to Clothsy ahead of time
+    api/result/route.ts   the app's own copy of a result
     api/status/route.ts   connection status and credits left
   components/
     Studio.tsx            Try on: cards, try-on, flip to result
@@ -194,6 +200,7 @@ src/
     suggest.ts            outfit ideas and colour rules
     cutout.ts             garment cut-outs for the cards
     color.ts              colour detection from a photo
+    restore.ts            puts your own face and background back into a result
     store.ts              per-profile storage
 ```
 
@@ -222,6 +229,14 @@ npm run dev
 ```
 
 Open http://localhost:3000. Without a key, the app runs in demo mode and everything except the try-on image itself works.
+
+Run the automated tests with:
+
+```bash
+npm test
+```
+
+They cover the garment titles sent to Clothsy, layer order, photo choice, the stylist, the double-charge protection, the AI label, and the step that keeps your face and background.
 
 To host it, deploy the repository to any Next.js host (it runs on Vercel as it is) and add the same two environment variables there.
 

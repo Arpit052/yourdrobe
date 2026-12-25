@@ -17,6 +17,7 @@ import {
   saveProfiles,
 } from "@/lib/store";
 import { analyzePersonPhoto } from "@/lib/quality";
+import { setPasscode } from "@/lib/tryon";
 import Studio from "@/components/Studio";
 import Closet from "@/components/Closet";
 import Looks from "@/components/Looks";
@@ -54,8 +55,22 @@ function useBlurred(photo: string | null) {
       c.width = W;
       c.height = H;
       const ctx = c.getContext("2d")!;
-      ctx.filter = "blur(9px) saturate(1.3)";
-      ctx.drawImage(img, -W * 0.12, -H * 0.12, W * 1.24, H * 1.24);
+      const canBlur = "filter" in CanvasRenderingContext2D.prototype;
+      if (canBlur) {
+        ctx.filter = "blur(9px) saturate(1.3)";
+        ctx.drawImage(img, -W * 0.12, -H * 0.12, W * 1.24, H * 1.24);
+      } else {
+        // Safari can't blur on a canvas: shrink the photo to a few pixels and stretch it back smoothly.
+        const tiny = document.createElement("canvas");
+        tiny.width = 40;
+        tiny.height = Math.round((40 * H) / W);
+        const t = tiny.getContext("2d")!;
+        t.imageSmoothingQuality = "high";
+        t.drawImage(img, 0, 0, tiny.width, tiny.height);
+        t.drawImage(tiny, 0, 0, tiny.width, tiny.height, 0, 0, 10, Math.round((10 * H) / W));
+        ctx.imageSmoothingQuality = "high";
+        ctx.drawImage(tiny, 0, 0, 10, Math.round((10 * H) / W), -W * 0.12, -H * 0.12, W * 1.24, H * 1.24);
+      }
       if (!gone) setOut({ key: photo.slice(-64), src: c.toDataURL("image/jpeg", 0.85) });
     };
     img.src = photo;
@@ -112,7 +127,7 @@ export default function Home() {
   const [section, setSection] = useState<Section>("studio");
   const [closet, setClosetState] = useState<Garment[]>([]);
   const [looks, setLooksState] = useState<Look[]>([]);
-  const [status, setStatus] = useState<{ demo: boolean; credits: number | null }>({ demo: true, credits: null });
+  const [status, setStatus] = useState<{ demo: boolean; credits: number | null }>({ demo: false, credits: null });
   const [editingGarment, setEditingGarment] = useState<Garment | null>(null);
   const [focus, setFocus] = useState<{ g: Garment | null; n: number }>({ g: null, n: 0 });
   const [settings, setSettingsState] = useState<Settings>(DEFAULT_SETTINGS);
@@ -127,16 +142,33 @@ export default function Home() {
   const person = people.find((p) => p.id === activeId);
 
   const refreshStatus = useCallback(
-    () =>
-      fetch("/api/status")
-        .then((r) => r.json())
-        .then(setStatus)
-        .catch(() => {}),
+    async () => {
+      // A dropped request must never look like demo mode: keep the last known status and ask again.
+      for (let i = 0; i < 3; i++) {
+        try {
+          const r = await fetch("/api/status");
+          if (r.ok) return setStatus(await r.json());
+        } catch {
+          /* offline for a moment */
+        }
+        await new Promise((done) => setTimeout(done, 1500 * (i + 1)));
+      }
+    },
     [],
   );
 
   const updatePerson = useCallback((id: string, fn: (p: Person) => Person) => {
     setPeople((list) => list.map((p) => (p.id === id ? fn(p) : p)));
+  }, []);
+
+  // A link with ?code=… unlocks real try-ons, so nobody has to type the access code.
+  useEffect(() => {
+    const url = new URL(location.href);
+    const code = url.searchParams.get("code");
+    if (!code) return;
+    setPasscode(code);
+    url.searchParams.delete("code");
+    history.replaceState(null, "", url);
   }, []);
 
   // Load profiles (moving any older single-user data into a first profile).
@@ -164,11 +196,14 @@ export default function Home() {
               .then((meta) => updatePerson(p.id, (x) => ({ ...x, photos: x.photos.map((y) => (y.id === ph.id ? { ...y, meta } : y)) })))
               .catch(() => {});
     })();
-    refreshStatus();
+    queueMicrotask(refreshStatus);
   }, [refreshStatus, updatePerson]);
 
   useEffect(() => {
-    if (ready) saveProfiles(people);
+    if (!ready) return;
+    saveProfiles(people).catch(() => {});
+    // Ask the browser not to clear this data when it runs low on space.
+    if (people.length) navigator.storage?.persist?.().catch(() => {});
   }, [people, ready]);
 
   async function enterAs(p: Person, to?: Section) {

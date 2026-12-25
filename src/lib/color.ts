@@ -18,7 +18,7 @@ export async function detectColor(src: string): Promise<Color | null> {
   const px = ctx.getImageData(0, 0, w, h).data;
   const { bg, plain } = borderInfo(px, w, h);
   const votes = new Map<Color, number>();
-  let counted = 0;
+  let counted = 0, red = 0, green = 0, blue = 0;
   for (let y = Math.floor(h * 0.08); y < h * 0.92; y++) {
     for (let x = Math.floor(w * 0.08); x < w * 0.92; x++) {
       const o = (y * w + x) * 4;
@@ -35,6 +35,9 @@ export async function detectColor(src: string): Promise<Color | null> {
       }
       votes.set(best.c, (votes.get(best.c) ?? 0) + 1);
       counted++;
+      red += r;
+      green += g;
+      blue += b;
     }
   }
   if (counted < 30) return null;
@@ -43,5 +46,7 @@ export async function detectColor(src: string): Promise<Color | null> {
   const n2 = sorted[1]?.[1] ?? 0;
   // Several strong colours and no clear winner: call it multi.
   if (n1 / counted < 0.3 && n2 / counted > 0.18) return "multi";
+  // Washed denim is pale enough to sit nearest grey, but its blue tint gives it away.
+  if (top === "grey" && (blue - red) / counted > 12) return (red + green + blue) / counted / 3 > 145 ? "sky blue" : "denim";
   return top;
 }
