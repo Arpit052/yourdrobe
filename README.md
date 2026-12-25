@@ -1,4 +1,9 @@
-# yourdrobe
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/logo-light.svg">
+    <img src="docs/logo-dark.svg" alt="yourdrobe" width="360">
+  </picture>
+</h1>
 
 **See your own clothes on you before you get dressed.**
 

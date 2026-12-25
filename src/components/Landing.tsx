@@ -4,6 +4,7 @@ import { motion, useAnimationFrame, useReducedMotion } from "motion/react";
 import { ArrowRight } from "lucide-react";
 import type { Garment, Look } from "@/lib/types";
 import { makeSampleCloset } from "@/lib/samples";
+import Wordmark from "./Wordmark";
 
 /** One garment on the orbit, on the same light plinth as the cards in the studio. */
 function OrbitCard({ g, setRef }: { g: Garment; setRef: (el: HTMLDivElement | null) => void }) {
@@ -181,7 +182,9 @@ export default function Landing({ closet, photo, look, onEnter }: { closet: Garm
         transition={{ delay: 0.35, duration: 0.8, ease: [0.2, 0.8, 0.2, 1] }}
         className="relative z-40 mt-10 flex flex-col items-center text-center"
       >
-        <h1 className="font-display text-[clamp(3.5rem,9vw,7.5rem)] leading-[0.9] tracking-tight">yourdrobe</h1>
+        <h1>
+          <Wordmark className="h-auto w-[clamp(15rem,32vw,27rem)]" />
+        </h1>
         <p className="mt-4 max-w-lg text-[clamp(1rem,1.6vw,1.2rem)] leading-relaxed text-ink/75">See your own clothes on you before you get dressed.</p>
         <button onClick={onEnter} className="btn group mt-8 px-8 py-3.5 text-base">
           {photo ? "Open yourdrobe" : "Get started"}
