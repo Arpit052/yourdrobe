@@ -113,6 +113,11 @@ export default function Landing({ closet, photo, look, onEnter }: { closet: Garm
       exit={reduce ? { opacity: 0 } : { opacity: 0, scale: 1.08, filter: "blur(10px)" }}
       transition={{ duration: 0.6, ease: [0.7, 0, 0.3, 1] }}
     >
+      <svg viewBox="22 8 156 184" className="absolute top-[max(1.25rem,env(safe-area-inset-top))] left-5 z-40 h-12 w-auto sm:top-7 sm:left-8 sm:h-14" aria-hidden>
+        <path d="M100 8 A78 78 0 0 1 178 86 V168 A24 24 0 0 1 154 192 H46 A24 24 0 0 1 22 168 V86 A78 78 0 0 1 100 8Z" fill="#fbf7f2" />
+        <path transform="translate(100 106) scale(.74) translate(-100 -110)" d="M34 52 L100 108 L166 52 M100 108 V146 A23 23 0 0 1 54 146" fill="none" stroke="#1c1820" strokeWidth="21" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+
       <div ref={ring} className="relative h-[46vh] w-full max-w-6xl">
         {pieces.map((g, i) => (
           <OrbitCard

@@ -1,9 +1,6 @@
-<h1>
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/logo-light.svg">
-    <img src="docs/logo-dark.svg" alt="yourdrobe" width="360">
-  </picture>
-</h1>
+<img src="docs/logo.svg" alt="yourdrobe logo: a y shaped like a clothes hanger, inside a mirror" width="112">
+
+# yourdrobe
 
 **See your own clothes on you before you get dressed.**
 
