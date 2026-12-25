@@ -70,14 +70,15 @@ flowchart LR
     C --> S["yourdrobe server<br/>/api/tryon"]
     S -- "images.upload<br/>tryons.run" --> K["Clothsy AI"]
     K -- "result image" --> S
-    S -- "smaller JPEG,<br/>time taken" --> R["Card flips<br/>to the result"]
-    R --> L["Saved on your device<br/>for instant replay"]
+    S -- "result link,<br/>time taken" --> R["Card flips<br/>to the result"]
+    R --> F["Your own face and<br/>background put back"]
+    F --> L["Saved on your device<br/>for instant replay"]
 ```
 
 1. The browser picks the best photo of you for this outfit and prepares both images.
 2. The server receives them, checks the format and size, and calls Clothsy through the official `clothsy-ai` SDK: `images.upload` for both photos, then `tryons.run` with the garment's title and `consent: true`.
-3. Clothsy's result link only lasts 24 hours, so the server downloads the image straight away and returns it as a high-quality JPEG, together with the time the try-on took.
-4. The browser stores the result, so the same look opens instantly the next time, even after the link has expired.
+3. Clothsy's result is shown straight from its link. That link only lasts 24 hours, so the app then fetches its own high-quality JPEG copy through the server.
+4. The browser puts your original face and background back into that copy and stores it, so the same look opens instantly the next time, even after the link has expired.
 
 The API key is used only on the server. It never reaches the browser.
 
@@ -106,6 +107,8 @@ Each problem comes with a plain fix ("Step back so your knees are in the frame")
 
 **Images are prepared to the API's limits.** Every image, garments included, is sent as a high-quality JPEG of up to 1600 pixels, under the 4 MB limit, so prints and logos stay sharp. Results passed between layers are kept at high quality, so detail isn't lost from one layer to the next.
 
+**Only your clothes change.** A try-on redraws the whole photo, so faces, hands and backgrounds come back a little softer than the original. yourdrobe compares the result with your photo in the browser, finds the area that really changed, and puts your own pixels back everywhere else. On our test photos, face detail came back from about 67–70% of the original's sharpness to about 97%, and the new clothes are left exactly as Clothsy made them. If the photos don't line up, or the change is too subtle to find reliably, the result is kept as it came.
+
 ## Full outfits, layer by layer
 
 An outfit is put on the way you would get dressed: bottoms first, then the top, then the jacket. Each step sends the previous result back to Clothsy as the new photo of you.
@@ -116,6 +119,8 @@ When you press **Try again**, only the last layer is redone. The layers undernea
 
 - **Uploads happen before you press Try on.** As soon as a card is in focus, your photo and that card's clothes are uploaded to Clothsy in the background (uploads are free and last 24 hours). Pressing **Try on** then only waits for the try-on itself.
 - **Nothing is sent twice.** An uploaded photo is reused for 24 hours, and in a layered outfit each layer hands Clothsy the previous result's link instead of uploading it again.
+- **Connections are opened early.** Pressing **Try on** starts a one-second window in which you can still cancel for free. Meanwhile the server function and its connection to Clothsy are woken up, so the request goes out without a cold start.
+- **The result shows first, then gets sharper.** Clothsy's image appears the moment it is ready. Your original face and background are put back a moment later, so this adds no waiting.
 - **Time on screen.** While Clothsy works, a band of light scans your photo, with a live timer, the garment being added ("Dressing Riya in Blue jeans") and a progress bar for each layer. The result shows how long it took in total and how much of that was Clothsy itself ("Ready in 24.1s · Clothsy 22.8s").
 - **Instant replays.** Every step of every try-on is saved in your browser, keyed by a fingerprint of the exact photos used. Opening a look you have already tried is instant and costs nothing.
 - **Smaller responses.** Results are converted to JPEG on the server before they are sent to the browser, so they arrive faster.

@@ -16,6 +16,8 @@ type Body = {
   consent?: boolean;
   /** Answer with Clothsy's result link as soon as it's ready; the app fetches its own copy afterwards. */
   fast?: boolean;
+  /** Sent when Try on is pressed: wakes this function and its connection to Clothsy. Uses no credit. */
+  ping?: boolean;
 };
 
 export async function POST(req: Request) {
@@ -25,6 +27,11 @@ export async function POST(req: Request) {
     body = await req.json();
   } catch {
     return NextResponse.json({ error: "Invalid request." }, { status: 400 });
+  }
+
+  if (body.ping) {
+    if (process.env.CLOTHSY_API_KEY) await client().account.credits().catch(() => null);
+    return NextResponse.json({ ok: true });
   }
 
   const personUrl = body.personUrl && body.personSig && verifyUrl(body.personUrl, body.personSig) ? body.personUrl : undefined;

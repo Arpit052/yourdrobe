@@ -1,5 +1,4 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import sharp from "sharp";
 import { Clothsy } from "clothsy-ai";
 
 /** When APP_PASSCODE is set, only people with the code can use the try-on service. */
@@ -40,6 +39,8 @@ export async function resultImage(url: string) {
   if (!res.ok) throw new Error("Could not download the try-on result.");
   const raw = Buffer.from(await res.arrayBuffer());
   try {
+    // Loaded only here, so starting a try-on never waits for the image library.
+    const { default: sharp } = await import("sharp");
     const jpg = await sharp(raw)
       .rotate()
       .resize({ width: 1600, height: 1600, fit: "inside", withoutEnlargement: true })

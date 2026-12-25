@@ -5,7 +5,7 @@ import { ChevronLeft, ChevronRight, Download, Eye, Leaf, LoaderCircle, Maximize2
 import { OCCASIONS, guessKind, type Category, type Garment, type Look, type Person, type PersonPhoto } from "@/lib/types";
 import { recommendLooks } from "@/lib/suggest";
 import LookBuilder from "./LookBuilder";
-import { LockedError, creditsNeeded, getPasscode, peekOutfit, setPasscode, tryOnOutfit, warmGarment, warmPhoto } from "@/lib/tryon";
+import { LockedError, creditsNeeded, getPasscode, peekOutfit, setPasscode, tryOnOutfit, wakeUp, warmGarment, warmPhoto } from "@/lib/tryon";
 import { pickPhoto } from "@/lib/pick";
 import { preflight } from "@/lib/preflight";
 import { getDisplay, type Display } from "@/lib/cutout";
@@ -18,7 +18,7 @@ type TabId = "outfits" | Category;
 type Entry = { key: string; garments: Garment[]; label: string; reason?: string; custom?: boolean };
 type Running = { key: string; step: number; total: number; title: string; photo: string; started: number; startsAt?: number };
 // A short pause after pressing Try on, so an accidental press can be cancelled before any credit is used.
-const GRACE_MS = 2000;
+const GRACE_MS = 1000;
 
 export const STUDIO_TABS: { id: TabId; label: string }[] = [
   { id: "outfits", label: "Outfits" },
@@ -255,6 +255,7 @@ export default function Studio({
     const pk = photoFor(current);
     if (!pk) return goTo("me");
     if (!person.consent && !opts.consented) return setAskConsent(true);
+    if (!demo) wakeUp();
     // Before spending credits, say if the photos are likely to give a weak result.
     if (!demo && !opts.confirmed) {
       setChecking(true);

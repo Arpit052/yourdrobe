@@ -4,6 +4,7 @@ import { getCached, setCached } from "./store";
 import { fingerprint } from "./image";
 import { frameGarment } from "./framing";
 import { layerOrder } from "./suggest";
+import { restoreOriginal } from "./restore";
 
 /**
  * `image` can be Clothsy's own link to the result, shown straight away and at full quality;
@@ -45,8 +46,9 @@ export function garmentTitle(g: Garment) {
   if (g.color !== "multi" && !low().includes(g.color)) t = `${g.color} ${t[0].toLowerCase()}${t.slice(1)}`;
   // How it's worn goes last ("…, worn off one shoulder"), when it isn't simply as in the photo.
   const wear = g.wear && WEARS[g.category].find((w) => w.label === g.wear)?.words;
-  if (wear) t = `${t}, ${wear}`;
-  return t[0].toUpperCase() + t.slice(1);
+  // Clothsy reads up to 120 characters: shorten a long name, never the part about how it's worn.
+  if (wear) t = `${t.slice(0, 118 - wear.length).trim()}, ${wear}`;
+  return t[0].toUpperCase() + t.slice(1, 120);
 }
 
 /**
@@ -176,15 +178,37 @@ export function warmPhoto(photo: string, kind: "person" | "garment" = "person") 
 
 export const warmGarment = (g: Garment) => warmPhoto(g.image, "garment");
 
+const HOST_KEY = "yd:resulthost";
+/** Open the connections a try-on will need, so none of them has to be set up while the user is waiting. */
+export function wakeUp() {
+  fetch("/api/tryon", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-yourdrobe-pass": getPasscode() },
+    body: JSON.stringify({ ping: true }),
+  }).catch(() => {});
+  try {
+    const host = localStorage.getItem(HOST_KEY); // where the last result was loaded from
+    if (host && !document.querySelector(`link[rel=preconnect][href="${host}"]`)) {
+      const link = document.createElement("link");
+      link.rel = "preconnect";
+      link.href = host;
+      document.head.append(link);
+    }
+  } catch {
+    /* private mode */
+  }
+}
+
 /** `prev` is the previous layer's result link: Clothsy can read it directly, so it isn't uploaded again. */
 async function callApi(personIn: string | Promise<string>, garment: Garment, retry = true, prev?: { url: string; sig: string }, signal?: AbortSignal): Promise<ApiResult> {
   // With the previous layer's link, the person photo itself isn't needed (it may still be on its way).
   const person = prev ? "" : await personIn;
-  const [p, g] = await Promise.all([person ? toJpeg(person) : "", prepGarment(garment.image)]);
   // Background uploads of these photos may be just finishing.
   await Promise.all([person && warming.get(person), warming.get(garment.image)]);
   // Ids are remembered by the original photo, so the same photo always finds its upload.
   const [personId, garmentId] = await Promise.all([person ? knownId(person) : undefined, knownId(garment.image)]);
+  // Only prepare photos that still have to be sent: usually both were uploaded while the user was choosing.
+  const [p, g] = await Promise.all([person && !personId ? toJpeg(person) : "", garmentId ? "" : prepGarment(garment.image)]);
   let res: Response;
   try {
     res = await fetch("/api/tryon", {
@@ -275,6 +299,8 @@ export async function tryOnOutfit(
   let link: { url: string; sig: string } | undefined;
   let shown = personPhoto;
   let saved: Promise<string> = Promise.resolve(personPhoto);
+  // The finished picture under this layer: its pixels are kept wherever the new piece didn't change anything.
+  let under: Promise<string> = saved;
   for (let i = 0; i < ordered.length; i++) {
     const g = ordered[i];
     onStep?.(i + 1, ordered.length, g);
@@ -283,6 +309,7 @@ export async function tryOnOutfit(
     if (cached) {
       shown = cached;
       saved = Promise.resolve(cached);
+      under = saved;
       link = undefined;
       continue;
     }
@@ -302,12 +329,20 @@ export async function tryOnOutfit(
     } else if (out.resultUrl && out.resultSig) {
       // Show Clothsy's own result now; fetch and keep the app's copy in the background.
       shown = out.resultUrl;
-      const key = keys[i];
-      saved = fetchResult(out.resultUrl, out.resultSig).then(async (img) => {
+      const key = keys[i], base = under;
+      const small = g.category === "shoes" || g.category === "accessory";
+      try {
+        localStorage.setItem(HOST_KEY, new URL(out.resultUrl).origin);
+      } catch {
+        /* private mode */
+      }
+      saved = fetchResult(out.resultUrl, out.resultSig).then(async (raw) => {
+        const img = await base.then((b) => restoreOriginal(b, raw, small)).catch(() => raw);
         await setCached(pid, key, img);
         return img;
       });
       saved.catch(() => {});
+      under = saved;
     }
   }
   return { image: shown, settled: saved, demo, creditsUsed, clothsyMs };
